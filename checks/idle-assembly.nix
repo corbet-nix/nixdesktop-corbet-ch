@@ -1,14 +1,14 @@
-# Evaluates home/session.nix for real and asserts the swayidle assembly it now owns.
+# Evaluates home/session.nix for real and asserts the swayidle assembly it owns.
 #
 # WHY THIS FILE EXISTS AT ALL: `nix flake check` does not evaluate `homeManagerModules`. It lists
-# them as unchecked and moves on, so a green check here covered the nixosModules and the formatter
+# them as unchecked and moves on, so a green check here covers the nixosModules and the formatter
 # while proving nothing about home/session.nix -- including the assembly below, which is real
-# computed logic with several branches and was previously owned by a different repo entirely.
+# computed logic with several branches.
 #
-# The assembly moved here from the compositor modules (nixniri owned it, nixscroll never had it)
-# because swayidle's invocation is byte-identical under any wlroots compositor and idle timeouts are
-# host policy, so owning it per-compositor produced one copy per compositor repo. Having taken that
-# responsibility on, this repo owes it a test.
+# Owning the assembly here (rather than per-compositor) is deliberate: swayidle's invocation is
+# byte-identical under any wlroots compositor and idle timeouts are host policy, not compositor
+# config syntax -- owning it per-compositor would produce one copy per compositor repo. Having
+# taken that responsibility on, this repo owes it a test.
 { pkgs, lib ? pkgs.lib }:
 let
   stubs = { lib, ... }: {
@@ -95,8 +95,15 @@ let
 
   failed = lib.attrNames (lib.filterAttrs (_: passed: !passed) results);
 in
+# `pkgs.emptyFile`, not `pkgs.runCommand`: this check decides everything at EVALUATION time and the
+# derivation is a formality, but `nix flake check --all-systems` (which this repo's CI runs, and
+# must) asks for that formality on EVERY declared system. A `runCommand` marker has a
+# system-dependent output path, so the aarch64 one is a real aarch64 build and dies with "platform
+# mismatch" on any x86_64 machine -- a red check about nothing. `emptyFile` is fixed-output: its
+# path comes from the content hash alone and is identical on every system, so Nix substitutes it
+# instead of building it. See checks/support.nix, which does the same for the same reason.
 if failed == [ ]
-then pkgs.runCommand "nixdesktop-idle-assembly-ok" { } "touch $out"
+then pkgs.emptyFile
 else throw ''
   nixdesktop: the idle/lock assembly is wrong. Failing assertions:
   ${lib.concatMapStringsSep "\n" (f: "  - ${f}") failed}
