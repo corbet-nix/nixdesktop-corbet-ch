@@ -25,8 +25,8 @@
   # `nixhost.environments.<env>.resources.gpu.<device>.access` (the device CLAIM) and
   # `nixhost.resources.gpu` (the complete inventory the denied-list complement is computed over,
   # and — as of nixgpu's stable-device-paths work — the same mirror modules/launcher.nix reads its
-  # `cardPath`/`renderPath` values from). A bare `config.nixhost.environments or { }` cannot tell
-  # "nixhost is not composed on this host" from "nixhost IS composed but that leaf moved or was
+  # `cardPath`/`renderPath`/`cardNamePath` values from). A bare `config.nixhost.environments or { }`
+  # cannot tell "nixhost is not composed on this host" from "nixhost IS composed but that leaf moved or was
   # renamed", and the second one would empty the DENIED list silently — which reads exactly like
   # "nothing to deny" while letting a forbidden card leak into niri's enumeration. probeFact is the
   # family's one shared fix for that defect class; consuming it beats vendoring a second copy.
@@ -71,13 +71,13 @@
       };
 
       # Same closure, same reasoning, for modules/launcher.nix: it reads the identical
-      # `nixhost.resources.gpu` mirror session.nix does (for `cardPath`/`renderPath` this time,
-      # rather than device names) through its own `lib.probeFact` call — see that module's own
-      # header for why a second, independent probe call is preferable to threading session.nix's
-      # result through as extra module state.
+      # `nixhost.resources.gpu` mirror session.nix does (for `cardPath`/`renderPath`/`cardNamePath`
+      # this time, rather than device names) through its own `lib.probeFact` call — see that
+      # module's own header for why a second, independent probe call is preferable to threading
+      # session.nix's result through as extra module state.
       #
       # `launcherModuleFor plane`, NOT a single `launcherModule` value, because modules/launcher.nix
-      # itself is now curried on `plane` ("nixos" | "system-manager") — see that file's own header
+      # itself is curried on `plane` ("nixos" | "system-manager") — see that file's own header
       # for the full reasoning (system-manager renders `systemd.services`/`PAMName=`/`DeviceAllow=`
       # identically to NixOS, proven live by `infra/hosts/archlxc/niri-session.nix`'s own
       # `niri-seat.service`, but has no `systemd.user.services` anywhere in its module tree — so the
@@ -151,12 +151,17 @@
 
       # ── LAUNCHER ──────────────────────────────────────────────────────────────────────────
       # Where a session instance above actually turns into a running unit — a system unit with
-      # PAMName for `delivery = "seated"`, a `--user` unit for `delivery = "headless"`. See
+      # PAMName for `delivery = "seated"` (a true AUTOLOGIN, deliberately: no greeter runs first,
+      # ever — see modules/launcher.nix's own header, "DESIGN A", for the operator's own decision
+      # this rests on and what it costs), a `--user` unit for `delivery = "headless"`. See
       # modules/launcher.nix's own header for why this had to be its own module (three desktops on
       # this estate currently have three different, private, hand-written answers to exactly this
       # problem), for how it resolves `DeviceAllow=` as a plain, static Nix value from nixgpu's
-      # stable device paths rather than mutating the unit at runtime, and for the two-plane split
-      # below.
+      # stable device paths rather than mutating the unit at runtime, for why the compositor's own
+      # `WLR_DRM_DEVICES` reads `cardNamePath` (colon-free) while `DeviceAllow=` itself still reads
+      # `cardPath`, and for the two-plane split below. `nixdesktop.launcher.deviceFence` mirrors
+      # the unit's own `DevicePolicy=`/`DeviceAllow=` a second time as read-only DATA, so a host or
+      # a check can read the enforced policy without inspecting a rendered unit.
       #
       # BOTH PLANES, because the seated case (a SYSTEM unit — `systemd.services`, `PAMName=`,
       # `User=`, `DevicePolicy=`/`DeviceAllow=`) renders through the identical nixpkgs unit code on
@@ -181,6 +186,35 @@
       # policy profile above so importing it on a non-NixOS host (via `systemManagerModules.
       # default`) never drags a NixOS-only module along.
       nixosModules.backend = ./modules/nixos-backend.nix;
+
+      # ── OO7 KEYRING: THE SYSTEM-LEVEL HALF ────────────────────────────────────────────────
+      # `home/session.nix`'s own `nixdesktop.session.keyring.oo7` (a home-manager module) wires
+      # the DAEMON unit and its `LoadCredentialEncrypted=`, but has no way to PROVISION that
+      # credential (a root-run act) or to bootstrap a first keyring FILE from it (oo7-daemon 0.6.0
+      # will not do so from a credential alone — see modules/oo7-credential.nix's and
+      # modules/oo7-keyring-bootstrap.nix's own headers for the full, measured account). These two
+      # modules are that missing system-level mechanism, split exactly where the NixOS and
+      # Arch/system-manager planes genuinely cannot share one module and nowhere else:
+      #
+      #   - `oo7Credential` (this file's own credential-provisioning module) needs only
+      #     `systemd.services` — a plain root oneshot, which renders identically on both planes
+      #     (see nixosModules.launcher's own comment on this file, above, for the confirmed-not-
+      #     assumed fact this rests on) — so it is exported to BOTH `nixosModules` and
+      #     `systemManagerModules`, the same shared-value pattern `monitors`/`layouts`/`session`
+      #     above already use.
+      #   - `oo7KeyringBootstrap` needs `systemd.user.services` — a `--user` unit — which NixOS can
+      #     render directly at system level (no home-manager required; `hosts/nixnas-devhome.nix`
+      #     in the infra checkout is the live proof) but system-manager structurally cannot render
+      #     AT ALL (modules/launcher.nix's own header states this as a read-from-source fact: its
+      #     module tree has no `systemd.user.services` anywhere). So this one is `nixosModules`
+      #     ONLY — a system-manager/Arch host reaches for `home/session.nix`'s own
+      #     `keyring.oo7.credential.bootstrap` convenience instead, the identical mechanism
+      #     (same measured facts, same `oo7-cli ... repair` invocation shape) wired through
+      #     home-manager, the only path that plane actually has to a `--user` unit. Two module-
+      #     system entry points sharing one set of facts, not two independently reinvented shapes.
+      nixosModules.oo7Credential = ./modules/oo7-credential.nix;
+      systemManagerModules.oo7Credential = ./modules/oo7-credential.nix;
+      nixosModules.oo7KeyringBootstrap = ./modules/oo7-keyring-bootstrap.nix;
 
       # ── CONFIG GENERATION ─────────────────────────────────────────────────────────────────
       # home-manager modules that write real dotfiles. None of these install packages either:
@@ -242,6 +276,22 @@
         let pkgs = nixpkgs.legacyPackages.${system}; in
         {
           idle-assembly = import ./checks/idle-assembly.nix { inherit pkgs; };
+          # Same shape and same reasoning as idle-assembly above (a home-manager module `nix flake
+          # check` never evaluates on its own) -- proves the keyring PROVIDER assembly instead:
+          # oo7 vs gnome-keyring render the right (verified-not-assumed) Type=/Restart=, two
+          # providers enabled at once is a build failure, and the credential wiring
+          # (`LoadCredentialEncrypted=`) appears iff `oo7.credential.enable` does.
+          keyring = import ./checks/keyring.nix { inherit pkgs; };
+          # Proves the SYSTEM-level half of the same oo7 story keyring.nix proves the home-manager
+          # half of: `modules/oo7-credential.nix` (shared nixos+system-manager) and
+          # `modules/oo7-keyring-bootstrap.nix` (nixos-only) — see that file's own header for why
+          # the split falls exactly there and nowhere else.
+          oo7-provisioning = import ./checks/oo7-provisioning.nix { inherit pkgs; };
+          # Same shape and reasoning as idle-assembly/keyring above -- proves the `patchbay`
+          # component instead: one unit (not a pair), Restart=always (not the class default,
+          # deliberately the opposite of keyring/lock-at-start's restart=no), and the
+          # StatusNotifierItem-host warning that fires iff `trayHostAvailable = false`.
+          patchbay = import ./checks/patchbay.nix { inherit pkgs; };
           monitor-identity = import ./checks/monitor-identity.nix { inherit pkgs; };
           layout-geometry = import ./checks/layout-geometry.nix { inherit pkgs; };
           # `sessionModule` is passed already closed over nixhost's `probeFact`/`collectProbes`,

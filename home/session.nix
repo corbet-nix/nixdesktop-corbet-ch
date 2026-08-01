@@ -64,7 +64,8 @@
 # ...) are convenience that populate it with commands for the components this desktop actually
 # has -- not a different code path. A consumer wanting some other component not listed below adds
 # it directly under `services`. The reserved names the convenience blocks use are: `bar`,
-# `notifications`, `osd`, `cliphist-text`, `cliphist-image`, `idle`, `polkit-agent`, `keyring`.
+# `notifications`, `osd`, `cliphist-text`, `cliphist-image`, `idle`, `polkit-agent`, `keyring`,
+# `patchbay`.
 #
 # Nothing here installs anything, same reasoning as every other module in this project: package
 # names and binary paths are platform-specific, so `command` is always a string the consumer (or a
@@ -115,6 +116,173 @@ let
     then cfg.idleAndLock.command
     else assembledIdleCommand;
 
+  # ── The keyring PROVIDER, assembled HERE ───────────────────────────────────────────────────
+  #
+  # THE DECISION THIS REPLACES. Until this pass, `keyring` took one bare `command` string (an
+  # arbitrary invocation, same shape as `polkitAgent.command`) and hardcoded `serviceType =
+  # "forking"; restart = "no";` unconditionally -- correct for gnome-keyring-daemon, the only
+  # provider this module had ever run, but silently WRONG the moment a second provider with a
+  # different process shape showed up. oo7 IS THE DECISION (operator-mandated): it replaces
+  # gnome-keyring as the Secret Service (`org.freedesktop.secrets`) provider on every host that
+  # autologins with no PAM auth phase -- see modules/launcher.nix's own header, "DESIGN A", for the
+  # full account of why autologin exists at all and why it leaves gnome-keyring only one option,
+  # an EMPTY keyring password (secrets unencrypted at rest). oo7's own server README documents a
+  # SECOND unlock path -- a systemd credential named `oo7.keyring-encryption-password` -- that
+  # needs no typed password at all, so the keyring stays genuinely encrypted on an autologin host.
+  # `credential` below is that path, wired exactly as proved live (see its own comment for the
+  # proof and the gotcha it uncovered).
+  #
+  # WHY TWO NAMED BOOLEANS (`oo7.enable` / `gnomeKeyring.enable`), NOT ONE `provider = "oo7" |
+  # "gnome-keyring"` ENUM. An enum was the first shape tried and rejected for two concrete reasons:
+  #
+  #   1. "Exactly one provider may ever be active" is meant to be an ASSERTABLE, catchable
+  #      misconfiguration -- a consumer editing a host's config wrong should get a named build
+  #      failure, not a silently-accepted last-write-wins value. A `provider` enum cannot express
+  #      "two are set" AT ALL (an option holds one value), so there would be nothing to assert --
+  #      the failure mode this change exists to make loud would go back to being structurally
+  #      unrepresentable, which reads as "solved" but only hides the seam: a consumer who reaches
+  #      past the enum into `nixdesktop.session.services.keyring` directly (the same generic
+  #      escape hatch every other well-known block documents) can still start a second daemon under
+  #      a different unit name with nothing here to notice. Two independent booleans, checked in
+  #      `config.assertions` below, make "both on" a real, reachable, caught state instead.
+  #   2. Each provider needs its OWN configuration surface -- oo7 has `credential.*` (nothing
+  #      remotely like it applies to gnome-keyring), and a future third provider will have its own
+  #      shape again. `bar`/`notifications`/`osd` already solve exactly this with one named
+  #      `enable`+`command` block per implementation choice (see the header comment's own "reserved
+  #      names" list) rather than a closed enum plus scattered `lib.mkIf (provider == "x")` guards
+  #      -- `keyring` now follows the same idiom instead of being the one outlier.
+  #
+  # PROVIDER-SPECIFIC Type=/Restart=, VERIFIED PER PROVIDER, NOT ASSUMED TO MATCH:
+  #
+  #   gnome-keyring-daemon -- UNCHANGED from before this pass: `Type=forking`/`Restart=no`. See the
+  #   `gnomeKeyring` option below for the (unmodified) reasoning, carried over from the original
+  #   single-provider `keyring.command` doc.
+  #
+  #   oo7-daemon -- DOES NOT MATCH gnome-keyring's shape, confirmed by inspecting the REAL package,
+  #   not assumed from gnome-keyring's precedent: `nix build nixpkgs#oo7-server` (0.6.0 -- the
+  #   exact version the operator's mandate names as the available official package) and reading
+  #   both files it ships under `share/systemd/user/oo7-daemon.service`:
+  #
+  #     [Service]
+  #     Type=simple
+  #     ExecStart=/run/wrappers/bin/oo7-daemon
+  #     Restart=on-failure
+  #     ImportCredential=oo7.keyring-encryption-password
+  #     ...
+  #
+  #   `Type=simple`, never forking -- oo7-daemon is a modern, systemd-native Rust daemon that stays
+  #   in the foreground; wrapping it in `Type=forking` here would be the EXACT bug gnome-keyring's
+  #   own comment warns about for the opposite case (systemd ties unit state to a process that
+  #   exits immediately -- for `Type=forking` with no PIDFile that means the FIRST process to exit
+  #   in the unit's cgroup, which for a true `Type=simple` daemon is the real, only process, so the
+  #   unit would flip to "inactive (dead)" milliseconds after a fully successful start). `Restart=
+  #   on-failure`, never `no` -- oo7-daemon is a genuine long-running service meant to survive a
+  #   crash and come back, not gnome-keyring's-forking-launcher's one-shot bootstrap step; `no`
+  #   would leave a crashed keyring dead for the rest of the session with nothing bringing it back.
+  #
+  #   NOT COPIED HERE: `ExecStart=/run/wrappers/bin/oo7-daemon` and everything below `Restart=` in
+  #   the block above. That path is nixpkgs' own choice (`oo7-server`'s `useWrappedDaemon = true`
+  #   default, confirmed in `pkgs/by-name/oo/oo7-server/package.nix`: a `postFixup` step rewrites
+  #   the shipped unit's `ExecStart=` from the real store path to that fixed `/run/wrappers/...`
+  #   one), and it only resolves to a real binary on a host whose SYSTEM config also declares
+  #   `security.wrappers.oo7-daemon` -- confirmed by reading nixpkgs' own paired NixOS module,
+  #   `nixos/modules/services/desktops/oo7.nix` (`services.oo7.enable`): it grants the wrapped
+  #   binary `CAP_IPC_LOCK` (mlock, so decrypted secrets can never be swapped to disk -- the same
+  #   protection gnome-keyring's own daemon gets for free via a plain `mlockall()` call it is
+  #   permitted to make as an ordinary unprivileged process using a DIFFERENT mechanism). A
+  #   home-manager module has no `pkgs`, no root, and no route to `security.wrappers` -- there is
+  #   structurally no way for `nixdesktop.session.keyring.oo7` to reproduce that wrapper from here.
+  #   `oo7.command` below therefore points at the real, UNWRAPPED `libexec` path (see that option's
+  #   own doc) and runs without `CAP_IPC_LOCK`. Flagged explicitly, not silently accepted as
+  #   equivalent: a host that needs the mlock guarantee should prefer NixOS's own `services.oo7`
+  #   over this module for the keyring role specifically, or accept the gap knowingly.
+  #
+  # THE CREDENTIAL DIRECTIVE: `LoadCredentialEncrypted=`, NOT UPSTREAM'S OWN `ImportCredential=`.
+  # The unit text above shows oo7-daemon's OWN packaged unit already carries
+  # `ImportCredential=oo7.keyring-encryption-password` unconditionally -- a systemd directive that
+  # searches a small set of WELL-KNOWN credential-store directories (`/etc/credstore.encrypted`,
+  # `$XDG_CONFIG_HOME/credstore.encrypted` for a user manager, per `systemd.exec(5)`) for a file
+  # matching that name and imports it if present, silently skipping it otherwise. This module's own
+  # `credential` option (see below) renders `LoadCredentialEncrypted=<id>:<path>` instead -- an
+  # explicit id+path, not a glob over a search path -- because that is the EXACT directive the live
+  # proof this pass implements actually exercised end-to-end on corbet-server (`systemd-run --user`
+  # with `LoadCredentialEncrypted=` against a `--user --uid=1000`-scoped blob), and this module has
+  # no way to guarantee a consumer's credential lands in one of `ImportCredential=`'s well-known
+  # directories rather than wherever their own provisioning chose to put it. A consumer who DOES
+  # keep the file at oo7's own default search location gets identical behaviour either way, since
+  # oo7-daemon's packaged unit's `ImportCredential=` line fires independently of anything this
+  # module renders -- the two are complementary belt-and-braces, not competing.
+  keyringProviderCommand =
+    if cfg.keyring.oo7.enable then cfg.keyring.oo7.command
+    else if cfg.keyring.gnomeKeyring.enable then cfg.keyring.gnomeKeyring.command
+    else null;
+
+  effectiveKeyringCommand =
+    if cfg.keyring.command != null
+    then cfg.keyring.command
+    else keyringProviderCommand;
+
+  # See the header block above for why these two differ per provider, verified against the real
+  # packaged units rather than assumed identical. Falls through to gnome-keyring's own shape
+  # (`forking`/`no`) whenever oo7 specifically is not the one enabled -- this is also the fallback
+  # for a consumer using the `command` escape hatch with neither box ticked, preserving this
+  # module's pre-existing behaviour for anyone not opting into oo7.
+  keyringServiceType = if cfg.keyring.oo7.enable then "simple" else "forking";
+  keyringRestart = if cfg.keyring.oo7.enable then "on-failure" else "no";
+
+  # `LoadCredentialEncrypted=` entries for the rendered unit -- populated from `oo7.credential.*`
+  # when that convenience is enabled, empty otherwise (which `toSystemdUnit` below renders as no
+  # directive at all, same as an empty `environment`). A plain attrset, not gated on
+  # `cfg.keyring.oo7.enable` here -- the credential sub-option is namespaced under `oo7` already
+  # (nested under a disabled `oo7.enable` it can still be defined but inert, since nothing reads it
+  # unless `credential.enable` is also true), so re-checking the parent here would only duplicate
+  # that guard, not add a new one.
+  keyringLoadCredentialEncrypted =
+    lib.optionalAttrs cfg.keyring.oo7.credential.enable {
+      ${cfg.keyring.oo7.credential.name} = cfg.keyring.oo7.credential.path;
+    };
+
+  # ── oo7 keyring BOOTSTRAP command, assembled HERE ─────────────────────────────────────────────
+  # See `keyring.oo7.credential.bootstrap`'s own header comment (below, by its `enable`) for the
+  # full account of WHY this exists: oo7-daemon 0.6.0 will not conjure a brand-new encrypted
+  # keyring from a readable credential alone -- it creates an in-memory LOCKED placeholder and then
+  # blocks forever on a D-Bus Unlock prompt nothing on a headless/autologin host ever answers
+  # (measured live, see that comment). `oo7-cli -k <path> -s <password> repair` is the fix, proved
+  # live: it talks directly to the keyring FILE and never touches D-Bus or a Prompt at all.
+  #
+  # A plain shell one-liner (`command` + `runShell = true`, the existing mechanism above), NOT a
+  # `pkgs.writeShellScript` -- unlike `hosts/nixnas-devhome.nix`'s own NixOS-plane version of this
+  # identical mechanism, which can and does reach for `pkgs.writeShellScript` because that file is
+  # not this repo. This module is home-manager-only and, per the file header ("Nothing here
+  # installs anything ... package names and binary paths are platform-specific"), never wraps a
+  # store-path script around a package this repo has never named -- the same reasoning
+  # `execStartFor`'s own `runShell` branch already exists to serve for `idle`/`lock-at-start`
+  # above, reused here rather than inventing a second code path.
+  #
+  # `install -d`, bare, PATH-resolved -- deliberately NOT `${pkgs.coreutils}/bin/install`, for the
+  # identical reason `keyring.oo7.command` itself has no default and every one of this module's
+  # other assembled commands (`swayidle`, `pkill`, `gnome-keyring-daemon`) is a bare name too: this
+  # is a home-manager module, evaluated once and consumed on BOTH the NixOS-with-home-manager and
+  # Arch/system-manager-with-home-manager planes this repo serves, and `install`/`cat`/`dirname`
+  # are on every such host's own PATH by construction (base coreutils, not a package this repo
+  # would ever need to name platform-specific paths for).
+  oo7BootstrapCommand =
+    let
+      b = cfg.keyring.oo7.credential.bootstrap;
+      credentialName = cfg.keyring.oo7.credential.name;
+    in
+    "install -d -m 0700 \"$(dirname ${b.keyringPath})\""
+    + " && ${b.oo7CliCommand} -k ${b.keyringPath}"
+    # `$CREDENTIALS_DIRECTORY` is systemd's own env var for a unit using `LoadCredentialEncrypted=`
+    # (this unit's own `loadCredentialEncrypted` below reuses the SAME credential the daemon
+    # itself loads -- one credential, two readers, see that option's own header). Nested double
+    # quotes inside `$( )` are ordinary POSIX shell (the inner pair opens its own quoting context),
+    # not an escaping bug -- proved live on three hosts already using this exact idiom
+    # (`hosts/nixnas-devhome.nix`, `hosts/archlxc/oo7-credential-ensure.sh`,
+    # `hosts/elitebook/oo7-credential-ensure.sh`, all in the infra checkout this ports from).
+    + " -s \"$(cat \"$CREDENTIALS_DIRECTORY/${credentialName}\")\""
+    + " repair";
+
   # systemd's own ExecStart= line grammar is NOT shell quoting (`man 7 systemd.syntax`, section
   # QUOTING, confirmed locally): a whole item can be wrapped in single OR double quotes, and
   # within a quoted span backslash introduces a small fixed set of C-style escapes, one of which
@@ -148,6 +316,16 @@ let
       PartOf = svc.partOf;
       After = svc.after;
       Requires = svc.requires;
+      Before = svc.before;
+    }
+    # `ConditionPathExists` is omitted entirely, not rendered as `null`, when the option is left
+    # at its own default -- home-manager's systemd module writes whatever key is present verbatim
+    # into the unit file, so a present-but-null value would render a syntactically bogus
+    # `ConditionPathExists=` line (no value after `=`) for every one of the many components that
+    # never asked for this at all, rather than the same "absent means no directive" treatment
+    # `loadCredentialEncrypted`'s own empty-attrset case already gets below.
+    // lib.optionalAttrs (svc.conditionPathExists != null) {
+      ConditionPathExists = svc.conditionPathExists;
     };
     Service = {
       Type = svc.serviceType;
@@ -155,6 +333,12 @@ let
       Restart = svc.restart;
       RemainAfterExit = svc.remainAfterExit;
       Environment = lib.mapAttrsToList (k: v: "${k}=${v}") svc.environment;
+      # One `LoadCredentialEncrypted=ID:PATH` line per attr, same "always present, empty list
+      # renders no directive" treatment as `Environment=` immediately above -- see
+      # `loadCredentialEncrypted`'s own option doc for the mechanism this populates, and the
+      # keyring assembly's header comment for the one convenience that fills it in today.
+      LoadCredentialEncrypted =
+        lib.mapAttrsToList (id: path: "${id}:${path}") svc.loadCredentialEncrypted;
     };
     Install = {
       WantedBy = svc.wantedBy;
@@ -185,6 +369,21 @@ let
         description = "On-screen-display server";
       };
     })
+    // (lib.optionalAttrs cfg.patchbay.enable {
+      patchbay = lib.mkDefault {
+        inherit (cfg.patchbay) command;
+        description = "PipeWire patchbay, minimized to the tray (one click away, never fully gone -- see the option group's own header comment)";
+        # OPPOSITE of `keyring`/`lock-at-start`'s `restart = "no"`, deliberately -- see the
+        # `patchbay` option group's own header comment ("PROCESS SHAPE, MEASURED") for the full
+        # reasoning. Short version: this is the one component in this file with an easily-reached,
+        # ordinary "Quit" action (a menu item, a tray-context-menu entry) whose clean exit
+        # `Restart=on-failure` -- the class default, correct for `bar`/`notifications`/`osd` above,
+        # none of which expose a comparable quit -- would NOT bring back (exit 0 is not a
+        # "failure" by systemd's own definition), permanently killing the tray icon the whole
+        # "one click away" design depends on staying reachable for the rest of the session.
+        restart = "always";
+      };
+    })
     // (lib.optionalAttrs cfg.clipboardHistory.enable {
       # TWO units, not one. Text and image clipboard events are two independent wl-paste watcher
       # processes with two independent failure domains -- a stuck/crashed image watcher (large
@@ -213,21 +412,96 @@ let
         description = "Idle/lock daemon";
       };
     })
+    # Gated on `lockAtStart` ALONE, never on `lockAfterSeconds` -- "gate the start, never lock on
+    # idle" is a legitimate configuration (see the option's own doc), and tying this to the idle
+    # daemon's existence would silently drop the only gate such a session has.
+    #
+    # Type=forking because `swaylock -f` daemonizes: it forks once the screen is actually covered,
+    # which is precisely the event worth ordering on -- systemd treats the unit as started only
+    # then, so anything ordered after this cannot paint to an unlocked screen first. `restart =
+    # "no"` for the same reason the keyring component's gnome-keyring provider sets it (see that
+    # option group's own header -- this is now provider-dependent there, but still universally true
+    # here): this is a one-shot gate, and a locker that exits because the human unlocked it has
+    # SUCCEEDED, not failed. Restarting it would re-lock the session the instant they got in.
+    // (lib.optionalAttrs (cfg.idleAndLock.enable && cfg.idleAndLock.lockAtStart) {
+      "lock-at-start" = lib.mkDefault {
+        command = "${lockBin} -f";
+        description = "Lock the session at start (the one password this desk asks for)";
+        serviceType = "forking";
+        restart = "no";
+      };
+    })
     // (lib.optionalAttrs cfg.polkitAgent.enable {
       "polkit-agent" = lib.mkDefault {
         inherit (cfg.polkitAgent) command;
         description = "Polkit authentication agent";
       };
     })
-    // (lib.optionalAttrs cfg.keyring.enable {
-      keyring = lib.mkDefault {
-        inherit (cfg.keyring) command;
-        description = "Secret-service (org.freedesktop.secrets) provider";
-        # See the `keyring` option below for why this is Type=forking and Restart=no.
-        serviceType = "forking";
-        restart = "no";
-      };
-    });
+    # Guarded on `effectiveKeyringCommand != null` too, the same shape as the idle daemon above --
+    # NOT to make "enabled, no provider chosen" a legitimate silent no-op (unlike idle, it isn't:
+    # see the `nixdesktop.session.keyring: enabled with nothing to run` assertion in `config`
+    # below, which turns exactly this case into a named build failure), but so a misconfigured
+    # value never reaches `command`'s own `str` (non-nullable) option type first -- that would fail
+    # as a raw, unlabelled "option is not of type string" error, reached before this module's own
+    # assertions are ever consulted. This guard is the difference between that and the clean,
+    # named message the assertion produces instead.
+    // (lib.optionalAttrs (cfg.keyring.enable && effectiveKeyringCommand != null) {
+      keyring = lib.mkDefault (
+        {
+          command = effectiveKeyringCommand;
+          description = "Secret-service (org.freedesktop.secrets) provider";
+          # See the keyring assembly's header comment (above, by `keyringServiceType`) for why
+          # this is provider-dependent and verified per provider rather than a single assumed
+          # shape.
+          serviceType = keyringServiceType;
+          restart = keyringRestart;
+        }
+        // lib.optionalAttrs (keyringLoadCredentialEncrypted != { }) {
+          loadCredentialEncrypted = keyringLoadCredentialEncrypted;
+        }
+      );
+    })
+    # ── oo7 keyring bootstrap: THE MISSING MECHANISM, now supplied ──────────────────────────────
+    #
+    # Gated on the full chain (`keyring.enable` -> `oo7.enable` -> `credential.enable` ->
+    # `credential.bootstrap.enable`), the same "guard before the generic submodule's own
+    # non-nullable types ever see a misconfigured value" reasoning the `keyring` entry immediately
+    # above already documents -- `config.assertions` below turns every INCOMPLETE combination
+    # (bootstrap wanted but the credential or the provider it bootstraps is not) into a named
+    # build failure rather than a silent no-op or a raw "not of type string" error.
+    //
+    (lib.optionalAttrs
+      (cfg.keyring.enable && cfg.keyring.oo7.enable && cfg.keyring.oo7.credential.enable
+        && cfg.keyring.oo7.credential.bootstrap.enable)
+      {
+        "oo7-keyring-bootstrap" = lib.mkDefault {
+          command = oo7BootstrapCommand;
+          runShell = true;
+          description = "Create the oo7 login keyring FILE, once, so oo7-daemon's credential-based unlock has something to unlock (idempotent, non-destructive)";
+          serviceType = "oneshot";
+          remainAfterExit = true;
+          # "no", the same reasoning `keyring`'s own gnome-keyring branch and `lock-at-start`
+          # already give: this wins once (the file now exists) or the daemon it prepares state for
+          # was never going to work regardless -- there is nothing to gain by restart-looping a
+          # bootstrap step, and `conditionPathExists` below already makes every run AFTER the first
+          # a guaranteed, harmless no-op rather than something `restart` would ever need to rescue.
+          restart = "no";
+          # See this option's own header comment (by its declaration, above `partOf`) for the `!`
+          # negation syntax and why a systemd Condition is what this needs rather than a shell-level
+          # `[ -e ... ]` guard.
+          conditionPathExists = "!${cfg.keyring.oo7.credential.bootstrap.keyringPath}";
+          # The one direction `after`/`wantedBy` (both left at their shared default,
+          # graphical-session.target, same as `keyring` itself -- both units land in the same
+          # transaction) cannot express: the DAEMON must wait for THIS, never the reverse. See
+          # `before`'s own option doc.
+          before = [ "keyring.service" ];
+          # The identical credential the daemon itself loads (`keyringLoadCredentialEncrypted`,
+          # already computed above) -- one credential, two readers, never a second copy asked for
+          # here: `oo7-cli repair`'s `-s <password>` and oo7-daemon's own unlock must see the exact
+          # same bytes, or the file this unit creates would not be the file the daemon can open.
+          loadCredentialEncrypted = keyringLoadCredentialEncrypted;
+        };
+      });
 in
 {
   options.nixdesktop.session = {
@@ -310,6 +584,28 @@ in
             '';
           };
 
+          conditionPathExists = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            example = "!/home/richc/.local/share/keyrings/login.keyring";
+            description = ''
+              systemd's `ConditionPathExists=` (`Unit.ConditionPathExists` in the rendered unit).
+              `null`, the default, omits the directive entirely -- most components here have
+              nothing conditional about them and render exactly as before this option existed.
+
+              Added for a real, generic need this repo already had no way to express: a one-shot
+              bootstrap step that must run AT MOST ONCE, ever, gated on some FILE it itself
+              creates not existing yet (the `keyring.oo7.credential.bootstrap` convenience below is
+              the first consumer). A leading `!` negates the condition, systemd's own documented
+              syntax (`man 5 systemd.unit`) -- so `"!<path>"` reads as "run only when `<path>` is
+              ABSENT", and a later start with the path present is marked "skipped" (not failed),
+              not merely "guarded by a shell-level `[ -e ... ]` check that still counts as a
+              successful run every time". This is the identical mechanism `hosts/nixnas-devhome.nix`
+              (plain NixOS, no home-manager) already uses via its own `unitConfig.ConditionPathExists`
+              -- this option is the home-manager-module equivalent, not a different idea.
+            '';
+          };
+
           partOf = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [ "graphical-session.target" ];
@@ -344,6 +640,22 @@ in
             '';
           };
 
+          before = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            example = [ "keyring.service" ];
+            description = ''
+              systemd's `Before=`. Empty by default -- ordinary session components have no unit
+              that needs to wait FOR them (everything here is ordered AFTER
+              graphical-session.target, never before a sibling). The one component that does is a
+              one-shot bootstrap step that must complete before the real daemon it prepares state
+              for ever starts (`keyring.oo7.credential.bootstrap`, below, orders itself
+              `Before = [ "keyring.service" ]` this way) -- `After=`/`Wants=` alone cannot express
+              that direction, since those only ever say what THIS unit waits for, never what waits
+              for it.
+            '';
+          };
+
           wantedBy = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [ "graphical-session.target" ];
@@ -360,6 +672,47 @@ in
             default = { };
             example = { NO_AT_BRIDGE = "1"; };
             description = "Extra environment variables for the executed process.";
+          };
+
+          loadCredentialEncrypted = lib.mkOption {
+            type = lib.types.attrsOf lib.types.str;
+            default = { };
+            example = {
+              "oo7.keyring-encryption-password" = "/etc/credstore.encrypted/oo7.keyring-encryption-password";
+            };
+            description = ''
+              systemd's `LoadCredentialEncrypted=`, one `ID = PATH;` entry per directive (systemd
+              permits repeating this key; this option therefore takes an attrset, not a single
+              string, the same shape as `environment` above). THE MECHANISM the `keyring.oo7.
+              credential.*` convenience below populates for oo7's autologin-safe unlock (see the
+              keyring assembly's header comment) -- exposed generically here, on the same
+              "mechanism vs convenience" split as `command`/`environment`, for any other unit that
+              needs a systemd-encrypted-credential-backed secret and isn't already one of the named
+              blocks.
+
+              THE `--user`/`--uid` SCOPE GOTCHA, PROVED LIVE, NOT ASSUMED. A credential encrypted
+              the "obvious" way -- `systemd-creds encrypt --with-key=host <input> <path>`, no scope
+              flag -- fails hard when loaded into a systemd `--user` unit: `Scope mismatch` /
+              `Failed to set up credentials: Wrong medium type`, exit 243/CREDENTIALS. Verified live
+              on corbet-server (richc/uid 1000, via SSH from CORBET-ELITEBOOK): a `systemd-run
+              --user` unit given exactly this option's own directive, fed a host-key-encrypted blob
+              produced WITHOUT `--user --uid=`, failed with precisely that error; re-encrypting the
+              identical plaintext with `systemd-creds encrypt --user --uid=1000 --with-key=host ...`
+              -- a USER-SCOPED blob -- and changing nothing else made the same unit work. This
+              option cannot enforce that scoping from here: it only wires an already-encrypted PATH
+              into the unit, the same way `command` only wires an already-built invocation. Getting
+              the encryption step right is the consumer's (or the host's own provisioning's) job.
+
+              THE HOST KEY, DELIBERATELY, NEVER THE TPM. `--with-key=host` (not `--with-key=tpm2`)
+              was the mandate this proof implements, not an oversight this module quietly went
+              along with: the host key (`/var/lib/systemd/credential.secret`) lives on the same
+              LUKS-encrypted volume the disk passphrase already unlocks at boot, so the credential
+              is decryptable only on that one host and only after that one passphrase -- no TPM
+              involved, matching an estate that deliberately rejected TPM for LUKS itself. This
+              option has no opinion about HOW the referenced file was encrypted (it just names a
+              path); documented here because getting that flag wrong is the single most likely way
+              to reproduce the exact failure this comment describes.
+            '';
           };
         };
       }));
@@ -403,6 +756,209 @@ in
       };
     };
 
+    # ── patchbay: A LONG-RUNNING GUI PROCESS THAT LIVES IN THE TRAY, NOT A TRAY IMPLEMENTATION ────
+    #
+    # THE ASK, VERBATIM (operator, across several messages): "A patchbay like helvum is what I
+    # need... I want to move away from waybar. But I want it to live in the tray and then when I
+    # retool I want to be able to do so... different pipewire profiles or something would be
+    # nice... unobtrusive daily, but just one click away in case you need to reprogram or do
+    # recording." Three requirements follow directly: (1) invisible on an ordinary day, (2) one
+    # click from a full graph editor when rewiring or recording, (3) the tray dependency must
+    # survive a future compositor/shell swap (waybar today, whatever replaces it tomorrow) without
+    # this component caring which -- so it must not be built around waybar's own tray module.
+    #
+    # ── ONE UNIT, NOT TWO -- UNLIKE `cliphist-text`/`cliphist-image` ABOVE ─────────────────────
+    # cliphist split into two units because there are genuinely TWO independent OS processes with
+    # two independent failure domains (two separate `wl-paste --watch` invocations -- see that
+    # block's own comment). A patchbay minimized to the tray is the opposite shape: ONE process
+    # with two VISUAL states (a hidden window plus a live StatusNotifierItem registration, or a
+    # raised window) -- never two processes. Every tool in this category (a Qt/GTK graph editor
+    # with an optional start-hidden flag) registers its own tray icon from inside the same process
+    # that owns the window; there is no second binary to supervise. So this is ONE
+    # `services.<name>` entry, the same shape as `bar`/`notifications`/`osd` above, not a pair.
+    #
+    # ── PROCESS SHAPE, MEASURED ────────────────────────────────────────────────────────────────
+    # Type=simple -- the submodule's own default, left unset in `wellKnownServices` below rather
+    # than restated, same as `bar`/`notifications`/`osd`. Every tool in this category is an
+    # ordinary foreground GTK/Qt event-loop process: it never forks and exits the way
+    # gnome-keyring-daemon does (see this file's `keyring` assembly, above, for the one component
+    # here that genuinely needs `forking`). There is no double-fork to track, so the default is
+    # already correct and restating it would only be noise.
+    #
+    # Restart=always -- NOT the submodule's own `on-failure` default, and the OPPOSITE of
+    # `keyring`/`lock-at-start`'s `restart = "no"` above, deliberately. Those two are one-shot
+    # units whose CLEAN exit (code 0) is the intended, successful, terminal state -- a keyring
+    # daemon that finished bootstrapping, or a locker that exited because the human unlocked it,
+    # has WON, and restarting either would be actively wrong (see their own comments). A patchbay
+    # minimized to the tray has no equivalent "done" state: its entire value is being reachable
+    # with one click for the ENTIRE session, exactly like `bar`/`notifications`/`osd` above -- but
+    # unlike those three, a graph editor is a full application window with a completely ordinary,
+    # easily-reached Quit action (a menu item, a tray-context-menu entry) that a bar or notifier
+    # simply does not expose. That quit exits cleanly (code 0) -- exactly the exit code
+    # `Restart=on-failure` (the class default that already suffices for `bar`/`notifications`/
+    # `osd`, none of which offer a comparable one-click quit) does NOT restart on, by systemd's own
+    # documented definition of "failure". Left at the default here, one accidental "Quit" click
+    # would permanently kill both the process AND the tray icon the operator would otherwise click
+    # to bring it back -- the exact silent, unrecoverable gap the "one click away" design this
+    # component exists to satisfy cannot tolerate. `Restart=always` restarts regardless of exit
+    # code, so a clean voluntary quit comes back exactly like a crash does: the tray icon is never
+    # permanently gone for the rest of a session. The cost -- it can never be TRULY stopped except
+    # via `systemctl --user stop`, or disabling this option and re-switching -- is the correct
+    # trade for a component whose whole reason to exist is "always there to click".
+    #
+    # ── THE SNI-HOST DEPENDENCY, NAMED HONESTLY, NOT PRETENDED AWAY ────────────────────────────
+    # A tray icon is not free-floating pixels: the process above only ever REGISTERS itself as a
+    # StatusNotifierItem over D-Bus (the freedesktop/KDE StatusNotifierItem specification, the
+    # mechanism every "system tray" on Wayland actually uses -- there is no compositor-native tray
+    # protocol). Registering has nowhere to draw unless something else on the session implements
+    # the other half, a StatusNotifierHost -- on this estate that is waybar's own `tray` module
+    # today (see profiles/desktop.nix's `bar` option: "waybar ... has a real SNI tray"). With NO
+    # host running, the unit below is in every respect a perfectly healthy, running, non-crashing
+    # systemd service -- `systemctl --user status` shows it green -- and the operator has no way to
+    # reach it at all: no icon, no error, nothing. That is precisely the silent-failure class this
+    # whole repo exists to eliminate (see the file header above), and it cannot be solved by
+    # asserting "waybar is enabled": the operator's own stated intent is to move OFF waybar and
+    # onto some other shell later, and hard-coupling this component to one specific bar
+    # implementation would make it break the moment that migration happens -- the opposite of what
+    # was asked.
+    #
+    # So this module cannot know the answer (home-manager's `nixdesktop.session` and the NixOS/
+    # system-manager-plane `nixdesktop.desktop.bar` role that actually resolves an SNI host today,
+    # profiles/desktop.nix, are different module TREES, not reliably composed together in every
+    # consumer -- home-manager here is explicitly usable standalone too, per this repo's own
+    # README), and it does not pretend to. `trayHostAvailable`, below, is a fact the consumer
+    # states instead -- the same shape `nixdesktop.sessions.<name>.vt` (modules/session.nix)
+    # already uses for "a fact only the consumer's own host config can know". Left false, the
+    # difference shows up as a `config.warnings` entry, loud on every `home-manager switch` and
+    # never silent -- not a hard assertion, because running with no visible tray icon is a
+    # legitimate transitional state (the exact state the operator described moving through) rather
+    # than a misconfiguration this module should refuse to build.
+    #
+    # ── THE TOOL CHOICE, RESEARCHED, NOT ASSUMED (verified 2026-08-01) ────────────────────────
+    # This repo names no package (see the file header: "package names ... are platform-specific"),
+    # but it does record the one capability fact that should drive whichever tool a consumer picks,
+    # because getting this wrong produces a tool that LOOKS right and then cannot do what was
+    # asked. A mixer-shaped control (`pavucontrol`, a native volume mixer, `pactl`/`wpctl` used
+    # directly) shares one structural limit regardless of how polished its UI is: moving a stream
+    # to a sink is a METADATA assignment (`target.node`, one value -- the same operation `wpctl
+    # set-default` performs), which can only ever name ONE destination. It cannot express "this
+    # microphone feeds BOTH the recording software and the monitoring/voice-chat output at once" --
+    # exactly the "recording microphones and something" fan-out the operator asked for. A
+    # PATCHBAY-shaped tool (arbitrary port-to-port LINK creation -- dragging a cable between two
+    # dots) is structurally different: creating a second link out of one output port ADDS a
+    # connection rather than replacing the existing one, because link creation, unlike a metadata
+    # assignment, carries no "exactly one" constraint anywhere in PipeWire's own object model.
+    # Splitting one source to two sinks is therefore not a matter of which patchbay looks nicer --
+    # it is the one thing only a patchbay-shaped tool, never a mixer-shaped one, can do at all.
+    #
+    # Two well-known implementations of that shape were compared for this repo (checked live
+    # against both projects' own upstream repositories on 2026-08-01, not assumed from memory): one
+    # is written in Rust/GTK4 and was DROPPED from nixpkgs in March 2026 as upstream-unmaintained (a
+    # maintainer ping went unanswered; a dependency audit found an open RUSTSEC advisory in a
+    # transitive crate), then briefly reinstated in May 2026 alongside a single 0.6.2 release, with
+    # no further upstream commits since. The other, Qt/Widgets-based, remains in active day-to-day
+    # upstream development (a commit landed the day before this was verified) and additionally
+    # offers something neither the mixer class nor the less-active patchbay does: saving a
+    # connection arrangement to a file and reapplying it later, matched by stable port name. That
+    # second capability is the direct answer to "so different pipewire profiles or something would
+    # be nice" (see the disambiguation immediately below) -- a saved, reloadable ROUTING
+    # ARRANGEMENT is not a feature either the mixer class or PipeWire itself provides at all; it
+    # exists only inside whichever patchbay implementation bothers to persist one. This repo states
+    # the capability, not a name, so this comparison is worth re-running before picking -- current
+    # maintenance status is exactly the kind of fact that goes stale.
+    #
+    # ── "PIPEWIRE PROFILES", DISAMBIGUATED -- THIS ESTATE HAS ALREADY BEEN BITTEN BY THE OVERLAP ──
+    # The operator's own word, "profiles", names TWO things that share no code path, and only one
+    # of them is anything this component (or PipeWire/WirePlumber themselves) can address at all:
+    #
+    #   (1) A per-card ALSA profile -- what `wpctl set-profile` / `pactl set-card-profile` actually
+    #       changes (PipeWire's `EnumProfile`/`Profile` SPA params on a Device object): which of a
+    #       sound card's physical modes is active (a plain stereo output vs. a multi-port
+    #       "Pro Audio" mode, say). This is a REAL, native PipeWire/WirePlumber concept, but this
+    #       component has nothing to do with it -- it is a property of a card, set through a
+    #       completely different mechanism, and nothing here reads or writes it.
+    #
+    #   (2) A saved ROUTING ARRANGEMENT -- "my recording setup": the studio microphone feeding both
+    #       the interface's own monitor path AND the recording software at once. THIS DOES NOT
+    #       EXIST as a native object anywhere in PipeWire or WirePlumber -- there is no "scene", no
+    #       link-set, nothing a `wpctl`/`pactl` command could name. It exists ONLY as whatever a
+    #       patchbay implementation with save/restore support persists on disk, matched by port
+    #       name at reload time. THIS is the sense the operator meant, and it is real -- but it is
+    #       USER STATE the chosen tool owns, not something this module renders or could ever
+    #       render: a Nix option cannot declare "which cable is plugged into which dot today" any
+    #       more sensibly than it could declare today's clipboard contents. `command` below starts
+    #       the tool; what gets wired inside it, and any file it saves to remember that wiring, is
+    #       that tool's own business -- the same boundary `keyring`'s own `oo7`/`gnomeKeyring` split
+    #       draws between "which daemon runs" (this module's job) and "what secrets it holds"
+    #       (never this module's job, or any Nix module's).
+    patchbay = {
+      enable = lib.mkEnableOption ''
+        a PipeWire patchbay/graph-editor GUI, run as a systemd user service and left running for
+        the whole session so a tray click can always raise it -- see the header comment above this
+        option group for the full account of why this is ONE unit (not a pair, unlike
+        `clipboardHistory`), why its `restart` is deliberately the opposite of `keyring`/
+        `lock-at-start`'s "no", the real StatusNotifierItem-host dependency a tray icon has and why
+        this module cannot resolve it for you (`trayHostAvailable`, below), the researched
+        capability that should drive which tool you pick (`command`, below), and why "PipeWire
+        profile" means two unrelated things, only one of which this component can ever touch.
+      '';
+
+      command = lib.mkOption {
+        type = lib.types.str;
+        example = "your-chosen-patchbay --start-hidden";
+        description = ''
+          The patchbay invocation. NO DEFAULT, deliberately, unlike `bar`/`osd` above: this repo
+          measured a real, dated gap between the current maintenance state of the well-known
+          implementations of this capability (see the header comment's "THE TOOL CHOICE" section)
+          and declines to bake in today's winner as a silent default that would go stale the
+          moment that measurement changes -- pick one against the CAPABILITY checklist below, not
+          this option's own (deliberately non-specific) example.
+
+          The tool must be able to do TWO things a mixer-shaped app (pavucontrol, a native volume
+          mixer, `pactl`/`wpctl` used directly) structurally cannot: (1) create an arbitrary
+          port-to-port LINK rather than merely reassigning a stream's one destination, which is the
+          only way to express one source feeding two sinks at once (see the header comment for why
+          this is a structural difference, not a UI preference); and, for the "different pipewire
+          profiles" ask specifically, (2) save a connection arrangement and reapply it later,
+          matched by stable port name -- since no such saved arrangement exists anywhere in
+          PipeWire/WirePlumber itself (see the header comment's disambiguation of "profile").
+
+          Include whatever start-hidden/start-minimized flag your chosen tool offers, if it has
+          one, so the window does not flash visibly at every session start -- there is no universal
+          flag name across implementations for this module to supply on your behalf. Without one,
+          the tool still works (and the unit below is exactly as correct), it just draws a window
+          for a moment before you would have to minimize it by hand the first time.
+        '';
+      };
+
+      trayHostAvailable = lib.mkOption {
+        type = lib.types.bool;
+        example = true;
+        description = ''
+          Whether SOMETHING on this session already implements a StatusNotifierHost -- the D-Bus
+          role that actually draws a tray icon a StatusNotifierItem client (this component)
+          registers with. See the header comment's "THE SNI-HOST DEPENDENCY" section for the full
+          account of why this module cannot answer that question itself (this repo's own
+          `nixdesktop.desktop.bar` role, profiles/desktop.nix, resolves an SNI host today via
+          waybar's `tray` module -- but that is a different module TREE, not reliably composed
+          alongside this home-manager one, and coupling this component to waybar specifically is
+          exactly what the operator's own move-off-waybar intent rules out).
+
+          REQUIRED, WITH NO DEFAULT -- the same "guessing either way is wrong" reasoning
+          `nixdesktop.sessions.<name>.vt` (modules/session.nix) already uses for an equally
+          unknowable-from-here host fact. `true` when a host is running (waybar's tray module,
+          today, or whatever replaces it once the operator retools): the unit below renders exactly
+          as it would otherwise, no warning. `false` renders the identical unit -- the process
+          still runs, and still does real work over D-Bus/PipeWire regardless of whether anything
+          can currently draw its icon -- but adds a `config.warnings` entry, because a healthy,
+          running, `systemctl --user status`-green unit with a tray icon nobody can see is
+          precisely the silent-failure class this repo exists to eliminate, and staying quiet about
+          a state this module can see coming would be exactly that failure, just moved one file
+          over.
+        '';
+      };
+    };
+
     clipboardHistory = {
       enable = lib.mkEnableOption "cliphist watcher services (two -- see the header comment for why)";
     };
@@ -417,6 +973,36 @@ in
           Seconds of inactivity before the screen locks. `null` means no idle daemon at all: the
           service is not created, and `lockCommand` is then only reachable through a compositor's
           own lock keybind.
+        '';
+      };
+
+      lockAtStart = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Lock the session the moment it starts, before anything is visible on screen -- not only
+          after `lockAfterSeconds` of idleness.
+
+          ⚠ THIS IS OFF BY DEFAULT AND MUST STAY THAT WAY, because on most hosts it costs a SECOND
+          password immediately after the first. The estate this module was written for holds one
+          rule above ergonomics: every path to a usable desktop costs exactly ONE password entry,
+          never zero and never two in a row. On a machine you boot yourself, the disk passphrase IS
+          that one entry, and the session that comes up right after it must NOT then demand another
+          -- the human typing the second one was, provably, standing there ten seconds ago typing
+          the first.
+
+          Turn it on exactly where that reasoning inverts: a session whose host was unlocked at
+          some other time, in some other place, so that nothing has ever authenticated anyone AT
+          THIS SCREEN. The motivating case is a desktop in a container, which has no disk
+          passphrase of its own (its storage rides the host's) and no boot of its own -- started
+          deliberately, hours or weeks after the host was. There, an unlocked session is not
+          convenience, it is a desktop sitting open on a monitor with no gate in front of it at
+          all, and locking at start is what supplies the one password that desk would otherwise
+          never ask for.
+
+          Independent of `lockAfterSeconds`: this fires once at session start, the idle daemon
+          handles everything after. Setting this with `lockAfterSeconds = null` is legitimate --
+          "gate the start, never lock on idle" -- and creates no idle daemon.
         '';
       };
 
@@ -470,38 +1056,275 @@ in
           `nixdesktop.want.polkitAgent` already knows this path (this repo's own
           `modules/nixos-backend.nix`, via `lib/nixos-roles.nix`'s `polkitAgents.<name>.command`;
           nixarch's Arch backend has the equivalent) -- wire it through from there rather than
-          hand-typing it, the same way you would for `keyring.command` below.
+          hand-typing it, the same way you would for `keyring.gnomeKeyring.command`/`keyring.oo7.
+          command` below.
         '';
       };
     };
 
+    # ── keyring: PROVIDER CHOICE, NOT A BARE COMMAND ────────────────────────────────────────────
+    # See the keyring assembly's own header comment above (by `keyringProviderCommand`) for the
+    # full account of why this moved from one `command` string to a provider choice, why that
+    # choice is two independent booleans rather than an enum, and the verified-not-assumed facts
+    # behind each provider's own `serviceType`/`restart`.
     keyring = {
       enable = lib.mkEnableOption "a secret-service (org.freedesktop.secrets) provider, run as a systemd user service";
-      command = lib.mkOption {
-        type = lib.types.str;
-        example = "gnome-keyring-daemon --start --components=secrets";
-        description = ''
-          Keyring daemon invocation -- same `lib/nixos-roles.nix`'s `keyrings.<name>.command`
-          pointer as `polkitAgent.command` above. Only ever set one provider: two racing for the
-          same D-Bus name is a confusing failure that presents as apps intermittently losing
-          their stored secrets.
 
-          DESIGN DECISION: rendered with `serviceType = "forking"` and `restart = "no"`, unlike
-          every other well-known component here. gnome-keyring-daemon -- the well-known
-          implementation of this role -- is a traditional double-forking UNIX daemon: the process
-          this unit execs parses its flags, forks the real daemon into the background, and exits
-          on its own, successfully, almost immediately. Under the default `serviceType = "simple"`
-          systemd ties the unit's active/inactive state strictly to that first process, so it would
-          go "inactive (dead)" seconds after a fully successful start -- correct process, wrong
-          unit state. "forking" is systemd's own documented mechanism for exactly this pattern:
-          without a PIDFile, it tracks whichever single process remains in the unit's cgroup once
-          the original one exits. And a bootstrap step either wins once or doesn't: unlike a bar or
-          a watcher, there is nothing to gain by retrying it in a loop, and something to lose (a
-          missing binary or an already-registered D-Bus name would otherwise restart-loop
-          indefinitely instead of failing once, visibly). If the binary in use runs in the
-          foreground instead of forking (check its own flags -- some builds accept a
-          `--foreground`-style option), set `nixdesktop.session.services.keyring.serviceType =
-          "simple";` to match.
+      # ── oo7: THE MODERN PATH, OPERATOR-MANDATED ───────────────────────────────────────────────
+      oo7 = {
+        enable = lib.mkEnableOption ''
+          oo7-server (`oo7-daemon`, nixpkgs `oo7-server`/Arch `extra/oo7`, both official, no AUR)
+          as this host's Secret Service provider. THE DECISION for any host that autologins with
+          no PAM auth phase (Design A -- see modules/launcher.nix's own header): gnome-keyring's
+          only autologin-compatible mode is a BLANK keyring password (secrets unencrypted at
+          rest); oo7 can stay genuinely encrypted under autologin instead, via `credential` below.
+          Mutually exclusive with `gnomeKeyring.enable` -- see `config.assertions`.
+
+          SECRETS ONLY, BY DESIGN, NOT A GAP THIS OPTION COULD CLOSE: oo7's own upstream repo ships
+          no PKCS#11 store and no ssh-agent -- unlike gnome-keyring-daemon, which CAN provide both
+          (though see `gnomeKeyring.command`'s own doc: this module has never actually asked it
+          to). A host that genuinely needs a PKCS#11 store or an ssh-agent needs a DIFFERENT,
+          separately-run component regardless of which keyring provider it picks here (p11-kit for
+          the former; `gpg-agent --enable-ssh-support`, or plain `ssh-agent`, for the latter) --
+          neither is modelled as a role by this module today, so wire it yourself via the generic
+          `services.<name>` mechanism if a host needs it.
+        '';
+
+        command = lib.mkOption {
+          type = lib.types.str;
+          example = lib.literalExpression ''"''${pkgs.oo7-server}/libexec/oo7-daemon"'';
+          description = ''
+            oo7-daemon invocation -- NO DEFAULT, deliberately, unlike `gnomeKeyring.command`
+            below. Confirmed by building the real package and listing its output
+            (`nix build nixpkgs#oo7-server` + `find $out -type f`): the binary installs to
+            `$out/libexec/oo7-daemon`, NOT `$out/bin`, so -- unlike gnome-keyring-daemon and
+            kwalletd6, which both land in `$out/bin` and resolve via a bare name on PATH -- a
+            bare `"oo7-daemon"` here would NOT resolve unless something else already put it on
+            PATH. Same `lib/nixos-roles.nix`'s `keyrings.<name>.command` pointer as
+            `polkitAgent.command`/`gnomeKeyring.command`: wire it through
+            `keyrings.oo7.command` for the real interpolated store path rather than hand-typing
+            one that will only work by accident.
+
+            NOT the wrapped `/run/wrappers/bin/oo7-daemon` path either, even though that is what
+            nixpkgs' OWN packaged unit points at (`share/systemd/user/oo7-daemon.service`,
+            `useWrappedDaemon = true` by default) -- see the keyring assembly's header comment for
+            why: that path only resolves on a host whose SYSTEM config also runs NixOS's own
+            `services.oo7.enable` (which supplies the `security.wrappers.oo7-daemon` CAP_IPC_LOCK
+            wrapper), a capability this home-manager module cannot reach. `keyrings.oo7.command`
+            in `lib/nixos-roles.nix` therefore points at the real, unwrapped `libexec` path, and
+            this option inherits that same limitation whenever set to anything else.
+          '';
+        };
+
+        # ── the credential-based unlock: THE REASON oo7 replaces gnome-keyring at all ───────────
+        credential = {
+          enable = lib.mkEnableOption ''
+            load the `oo7.keyring-encryption-password` systemd credential into this unit
+            (`LoadCredentialEncrypted=`, via the generic `loadCredentialEncrypted` mechanism --
+            see that option's own doc for the full proof and the `--user`/`--uid` scope gotcha it
+            uncovered), so oo7-daemon can unlock the session keyring with NO typed password even
+            though this session autologins. Requires `oo7.enable`; meaningless otherwise (nothing
+            reads it unless the oo7 branch of the assembly is the one active).
+          '';
+
+          name = lib.mkOption {
+            type = lib.types.str;
+            default = "oo7.keyring-encryption-password";
+            description = ''
+              The credential ID. NOT a free naming choice -- this is oo7-server's OWN contract,
+              confirmed two ways: its README ("the daemon will try to load a credential named
+              `oo7.keyring-encryption-password`") and the literal `ImportCredential=
+              oo7.keyring-encryption-password` line in its packaged 0.6.0 unit (see the keyring
+              assembly's header comment). Renaming it here produces a unit that loads a credential
+              oo7-daemon never looks for -- change this only if a future oo7 release renames its
+              own contract, and confirm against the new version's own source before doing so.
+            '';
+          };
+
+          path = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            example = "/etc/credstore.encrypted/oo7.keyring-encryption-password";
+            description = ''
+              Where the USER-SCOPED encrypted blob lives on disk. Mandatory (build failure via
+              `config.assertions` if left `null`) once `credential.enable` is true -- there is no
+              sane default location this module could assume across hosts.
+
+              MUST be produced with `systemd-creds encrypt --user --uid=<uid> --with-key=host
+              <input> <this path>` -- NOT the plain `systemd-creds encrypt --with-key=host` form
+              (no `--user`/`--uid`) a first attempt reaches for. Proved live, not assumed: a blob
+              encrypted the plain way loaded into a `systemd-run --user` unit via this exact
+              directive failed with `Scope mismatch` / `Failed to set up credentials: Wrong medium
+              type`, exit 243/CREDENTIALS; re-encrypting the identical plaintext with `--user
+              --uid=` and changing nothing else made the identical unit work. `--with-key=host`,
+              never `--with-key=tpm2` -- the operator's own mandate rejects TPM for LUKS, and the
+              host key (`/var/lib/systemd/credential.secret`) already lives on the LUKS-encrypted
+              volume the disk passphrase unlocks at boot, so this credential is decryptable only
+              on that host and only after that passphrase, with no TPM anywhere in the chain.
+            '';
+          };
+
+          # ── bootstrap: THE FIRST-KEYRING GAP, MEASURED, NOT ASSUMED CLOSED BY THE CREDENTIAL ──
+          #
+          # THE GAP. A daemon that can read its unlock credential still cannot conjure a keyring to
+          # unlock out of nothing. Measured live (`hosts/nixnas-devhome.nix`, the infra checkout
+          # this ports from, before nixdesktop carried any answer of its own): on a data directory
+          # with no keyring file present, oo7-daemon 0.6.0 logs `Unlocking session keyring with
+          # user's systemd credentials` (it DID read the credential), immediately followed by `No
+          # default collection found, creating 'Login' keyring` / `Keyring file not found, creating
+          # a new one` / `Created default 'Login' collection (locked)` -- i.e. the credential is
+          # read and then simply has nothing to unlock, so the daemon falls back to an in-memory
+          # LOCKED placeholder collection (`oo7::file::locked_keyring`, a distinct type from a real
+          # file-backed `Keyring` a password can unlock) that stays `Locked = true` regardless.
+          # `oo7-cli unlock -s ""` against it fails outright (`Keyring file doesn't support
+          # unlocking`), and a `store` call opens a D-Bus Prompt and blocks forever waiting for a
+          # `Completed` signal nothing on a headless/autologin host ever sends -- no portal, no GUI,
+          # and the systemd credential is never consulted by that code path at all.
+          #
+          # THE FIX, proved live end-to-end. `oo7-cli` has a second, entirely separate mode that
+          # talks directly to a keyring FILE (`-k <path> -s <secret> repair`) and never touches
+          # D-Bus or a Prompt at all: it creates a real, empty, password-encrypted keyring file with
+          # zero D-Bus round-trip (proved: a fresh path with no items needed came back "0 broken
+          # items were deleted", genuinely AES-encrypted -- the plaintext password appears nowhere
+          # in the resulting bytes, and a wrong password on lookup fails with "Item is not valid and
+          # cannot be decrypted" rather than silently succeeding). Land that file at the exact
+          # well-known path oo7-daemon's own startup scan looks for, BEFORE oo7-daemon ever starts,
+          # and its normal startup path changes completely: `Scanning for v0 keyrings in .../
+          # keyrings` / `Found v0 keyring: <name>` / `Unlocked keyring '<name>' from "..."` /
+          # `Locked = false`, zero prompts.
+          #
+          # WHY THIS NEVER TOUCHES `oo7.command`'s OWN `keyring.service` UNIT DIRECTLY. This is a
+          # SEPARATE one-shot unit (`oo7-keyring-bootstrap`, wired into `wellKnownServices` above),
+          # not a `serviceType = "oneshot"` override smuggled onto the daemon's own entry -- the
+          # daemon unit must stay a real, restartable `Type = "simple"` long-running process (see
+          # the keyring assembly's own header, "oo7-daemon -- DOES NOT MATCH gnome-keyring's
+          # shape"), and a one-shot gate that runs once and a long-running daemon that runs forever
+          # are two different systemd unit shapes with no way to be the same unit. `before = [
+          # "keyring.service" ]` on the bootstrap entry (not `after` on the daemon's own) is what
+          # orders them, since `keyring`'s own assembly (above) has no reason to know a bootstrap
+          # step exists at all when this is disabled -- see `before`'s own generic option doc.
+          bootstrap = {
+            enable = lib.mkEnableOption ''
+              close the first-keyring gap above by running `oo7-cli -k <keyringPath> -s <password>
+              repair` once, gated on `keyringPath` not already existing, strictly before
+              `keyring.service` (oo7-daemon itself) ever starts. Requires `credential.enable`
+              (this reuses the identical credential the daemon loads -- see this option's own
+              header) -- meaningless, and asserted against, otherwise.
+
+              LEAVE THIS OFF for a host whose keyring file already holds real secrets under some
+              OTHER name than `keyringPath` names (a migrated Default_keyring.keyring, say): this
+              mechanism only ever CREATES an empty keyring at a path that does not yet exist, it
+              never touches, renames, or shadows one that is already there under a different name.
+              Point `keyringPath` at the file that is actually meant to be the login keyring, or
+              leave `bootstrap.enable = false` and provision that first keyring some other way.
+            '';
+
+            keyringPath = lib.mkOption {
+              type = lib.types.str;
+              example = "/home/richc/.local/share/keyrings/login.keyring";
+              description = ''
+                The keyring FILE to create if (and only if) it does not exist yet -- the exact
+                well-known path oo7-daemon's own startup scan looks for. NO DEFAULT: the FILENAME
+                is not fixed across hosts -- gnome-keyring's own convention names the default
+                collection `login.keyring`, and oo7 stays compatible with that layout (confirmed
+                live via oo7-daemon's own DEBUG log: `Found v0 keyring: login`), but a host that
+                migrated from a differently-named collection (`Default_keyring.keyring`, observed
+                on at least one host in this estate) must point here instead -- see this option
+                group's own `enable` doc for why this mechanism must never invent a second, empty,
+                competing keyring under a name nothing already uses. Resolves relative to nothing:
+                give the full path (`$HOME` does not expand inside a Nix string -- interpolate
+                `config.home.homeDirectory` yourself, the same way this repo's own checks do).
+              '';
+            };
+
+            oo7CliCommand = lib.mkOption {
+              type = lib.types.str;
+              example = lib.literalExpression ''"''${pkgs.oo7}/bin/oo7-cli"'';
+              description = ''
+                `oo7-cli` invocation -- NO DEFAULT, deliberately, the same reasoning as `oo7.
+                command` above: `oo7-cli`'s installed location differs per platform (confirmed live
+                against BOTH: nixpkgs' `oo7` package installs it to `$out/bin/oo7-cli`, ON PATH,
+                unlike `oo7-daemon`'s own `$out/libexec/oo7-daemon`; the real Arch `oo7` 0.6.0-3
+                package installs it to `/usr/bin/oo7-cli`, also on PATH, again unlike
+                `oo7-daemon`'s own `/usr/lib/oo7-daemon`) -- so unlike the daemon binary, a bare
+                `"oo7-cli"` WOULD resolve correctly on either platform via PATH alone. Left
+                mandatory with no default anyway, matching `oo7.command`'s own convention rather
+                than special-casing this one binary as the exception: this repo names no package,
+                full stop, and a silent default here would be exactly the kind of package-name
+                knowledge the file header says this module never carries.
+              '';
+            };
+          };
+        };
+      };
+
+      # ── gnome-keyring: THE PREVIOUS PROVIDER, KEPT SELECTABLE, NOT DELETED ────────────────────
+      gnomeKeyring = {
+        enable = lib.mkEnableOption ''
+          gnome-keyring-daemon as this host's Secret Service provider -- the previous default,
+          kept selectable for a host not yet migrated to oo7, or one that genuinely still needs
+          the PKCS#11/ssh-agent components gnome-keyring can ALSO provide (this module's own
+          `command` below still only ever asks it for `--components=secrets`, though -- see the
+          note under `command`). Mutually exclusive with `oo7.enable` -- see `config.assertions`.
+        '';
+
+        command = lib.mkOption {
+          type = lib.types.str;
+          default = "gnome-keyring-daemon --start --components=secrets";
+          description = ''
+            gnome-keyring-daemon invocation. Defaulted, unlike `oo7.command` above, because
+            `lib/nixos-roles.nix`'s own comment confirms it: gnome-keyring-daemon installs
+            straight to `$out/bin`, so a bare name resolved via PATH is correct as-is, with no
+            store-path interpolation required.
+
+            `--components=secrets` ONLY -- this module has NEVER asked gnome-keyring for its
+            PKCS#11 store or its ssh-agent (see `lib/nixos-roles.nix`'s own `keyrings.gnome-keyring`
+            comment: "this is the secret-service role, not the ssh-agent or pkcs11 ones"). That
+            means the "PKCS#11/ssh-agent" boundary mentioned throughout this option group was
+            already true of THIS module before oo7 ever entered the picture -- if a host actually
+            gets either from gnome-keyring today, it is coming from something OUTSIDE this
+            module's own rendering (a different invocation, `pam_gnome_keyring`'s own broader
+            activation, a distro default service), not from anything `keyring.gnomeKeyring.command`
+            has ever started. Worth confirming per-host before assuming there is nothing to lose
+            by switching to oo7 -- this module cannot see that from here.
+
+            DESIGN DECISION, UNCHANGED FROM BEFORE THIS OPTION GROUP EXISTED: rendered with
+            `serviceType = "forking"` and `restart = "no"` (see `keyringServiceType`/
+            `keyringRestart` above). gnome-keyring-daemon is a traditional double-forking UNIX
+            daemon: the process this unit execs parses its flags, forks the real daemon into the
+            background, and exits on its own, successfully, almost immediately. Under the default
+            `serviceType = "simple"` systemd ties the unit's active/inactive state strictly to
+            that first process, so it would go "inactive (dead)" seconds after a fully successful
+            start -- correct process, wrong unit state. "forking" is systemd's own documented
+            mechanism for exactly this pattern: without a PIDFile, it tracks whichever single
+            process remains in the unit's cgroup once the original one exits. And a bootstrap step
+            either wins once or doesn't: unlike a bar or a watcher, there is nothing to gain by
+            retrying it in a loop, and something to lose (a missing binary or an
+            already-registered D-Bus name would otherwise restart-loop indefinitely instead of
+            failing once, visibly).
+          '';
+        };
+      };
+
+      # ── ESCAPE HATCH, UNCHANGED IN SPIRIT, WIDENED IN TYPE ────────────────────────────────────
+      command = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "secret-tool-alternative-daemon --foreground";
+        description = ''
+          ESCAPE HATCH. A verbatim keyring daemon invocation, used as-is instead of whichever
+          provider's own command `oo7.enable`/`gnomeKeyring.enable` would otherwise select.
+          `null`, the default, means "use the enabled provider's own command" -- what almost every
+          consumer wants.
+
+          Before this option group existed, THIS was the only option (mandatory, no default) --
+          kept here, now optional, for a provider this module has no built-in entry for at all.
+          Setting it does NOT also change `serviceType`/`restart`: those still follow
+          `oo7.enable` (see `keyringServiceType`/`keyringRestart` above), on the reasoning that
+          enabling a provider block is a statement about WHICH DAEMON is actually running
+          (forking vs. not), independent of the exact string used to start it -- override
+          `nixdesktop.session.services.keyring.serviceType`/`.restart` directly (the same generic
+          escape hatch every well-known block documents) if that coupling is wrong for your case.
         '';
       };
     };
@@ -512,5 +1335,95 @@ in
 
     systemd.user.services =
       lib.mapAttrs toSystemdUnit (lib.filterAttrs (_: svc: svc.enable) cfg.services);
+
+    # ── keyring provider assertions ──────────────────────────────────────────────────────────
+    assertions = [
+      {
+        # Checked unconditionally, independent of `keyring.enable` -- see the keyring assembly's
+        # header comment for why this had to become a real, catchable assertion rather than
+        # something an enum's own shape ruled out structurally: a consumer reaching past this
+        # option group into `nixdesktop.session.services.keyring` directly could otherwise still
+        # produce two competing daemons with nothing here to notice, and setting both booleans is
+        # never a legitimate state regardless of whether the umbrella `enable` happens to be on.
+        assertion = !(cfg.keyring.oo7.enable && cfg.keyring.gnomeKeyring.enable);
+        message = ''
+          nixdesktop.session.keyring: choose exactly one provider -- both `oo7.enable` and
+          `gnomeKeyring.enable` are true. Two Secret Service daemons racing for the same D-Bus
+          name (org.freedesktop.secrets) is a confusing, intermittent failure -- apps losing their
+          stored secrets depending on which one won the race -- never a working configuration.
+          Disable one.
+        '';
+      }
+      {
+        assertion = !(cfg.keyring.enable && effectiveKeyringCommand == null);
+        message = ''
+          nixdesktop.session.keyring.enable is true but nothing tells it what to run: neither
+          `oo7.enable` nor `gnomeKeyring.enable` is set, and `command` is null. Enable a provider,
+          or set `command` directly as the escape hatch.
+        '';
+      }
+      {
+        assertion = !(cfg.keyring.oo7.credential.enable && cfg.keyring.oo7.credential.path == null);
+        message = ''
+          nixdesktop.session.keyring.oo7.credential.enable is true but `credential.path` is null.
+          There is no sane default location for the encrypted credential blob across hosts -- set
+          it to wherever `systemd-creds encrypt --user --uid=<uid> --with-key=host` actually wrote
+          it (see that option's own doc for the full proof).
+        '';
+      }
+      # ── oo7 keyring bootstrap assertions ──────────────────────────────────────────────────────
+      # Two independent booleans again (`credential.bootstrap.enable` nested two levels under
+      # `oo7.enable`/`credential.enable`, neither of which it implies just by being set), the exact
+      # same reasoning as `oo7.enable`/`gnomeKeyring.enable` above: a consumer can set
+      # `bootstrap.enable = true` while never having turned on the credential (or the provider)
+      # that bootstrap step exists to serve, and that must be a named build failure rather than a
+      # silently-inert option or a bootstrap unit that renders with a `LoadCredentialEncrypted=`
+      # pointing at nothing (`keyringLoadCredentialEncrypted` would be `{ }` in that case, which the
+      # wellKnownServices guard's OWN gate already prevents by not being reached at all when
+      # `credential.enable` is false -- but a consumer relying on that silent non-render instead of
+      # a clear error is exactly the class of failure this file's assertions exist to name).
+      {
+        assertion = !(cfg.keyring.oo7.credential.bootstrap.enable && !cfg.keyring.oo7.credential.enable);
+        message = ''
+          nixdesktop.session.keyring.oo7.credential.bootstrap.enable is true but
+          `credential.enable` is false. The bootstrap step reuses the daemon's own unlock
+          credential (one credential, two readers -- see `credential.bootstrap`'s own doc) and has
+          nothing to load without it. Enable `credential.enable` too (with a real `credential.path`
+          -- see that option's own assertion above), or turn bootstrap back off.
+        '';
+      }
+      {
+        assertion = !(cfg.keyring.oo7.credential.bootstrap.enable && !cfg.keyring.oo7.enable);
+        message = ''
+          nixdesktop.session.keyring.oo7.credential.bootstrap.enable is true but `oo7.enable` is
+          false. This bootstrap step exists solely to prepare a keyring FILE for oo7-daemon's own
+          credential-based unlock (see `credential.bootstrap`'s own header) -- it has no purpose,
+          and nothing to order `before = [ "keyring.service" ]` against, when oo7 itself is not the
+          active provider. Enable `oo7.enable`, or turn bootstrap back off.
+        '';
+      }
+    ];
+
+    # ── patchbay SNI-host warning ─────────────────────────────────────────────────────────────
+    # See the `patchbay` option group's own header comment, "THE SNI-HOST DEPENDENCY", for why
+    # this is a WARNING and not an assertion: a patchbay with no confirmed tray host is a
+    # legitimate transitional state (exactly the state the operator described moving through while
+    # retooling off waybar), not a misconfiguration to refuse to build -- but it is exactly the
+    # silent-failure class this repo exists to eliminate if nothing says so out loud. `lib.optional`
+    # rather than an unconditional entry: `trayHostAvailable` is a required option with no default
+    # (see its own doc), so forcing it while `patchbay.enable` is false would throw "used but not
+    # defined" for a consumer who never touched this component at all -- `&&` short-circuits before
+    # that happens, the same laziness `effectiveKeyringCommand`'s own guards above rely on.
+    warnings = lib.optional (cfg.patchbay.enable && !cfg.patchbay.trayHostAvailable) ''
+      nixdesktop.session.patchbay is enabled with trayHostAvailable = false: nothing on this
+      session currently implements a StatusNotifierHost, so this unit's own StatusNotifierItem
+      registration has nowhere to draw -- it will run, healthy and reachable over D-Bus/PipeWire,
+      with no visible tray icon anywhere. See the `patchbay` option group's own header comment
+      ("THE SNI-HOST DEPENDENCY") for why this module cannot detect that fact for you. Enable a
+      host (this repo's own `nixdesktop.desktop.bar` role, profiles/desktop.nix -- waybar's own
+      `tray` module is one today) and set `trayHostAvailable = true`, or accept that this instance
+      is reachable only some other way (a compositor keybind that raises it by window class, for
+      instance) until one exists.
+    '';
   };
 }
