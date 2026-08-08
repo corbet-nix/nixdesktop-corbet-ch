@@ -184,6 +184,19 @@ rec {
 
   osds.swayosd = [ pkgs.swayosd ];
 
+  # The input substrate — a keyboard remapping daemon below the compositor. See the `input` option
+  # in profiles/desktop.nix for why that layer is a role of its own.
+  #
+  # A PARTIAL ANSWER, AND IT SAYS SO — the same shape `fileManagers` above and `portalPackages`
+  # below already have on this platform. `pkgs.keyd` in `environment.systemPackages` gives you the
+  # CLIENT binaries (`keyd monitor` to watch events, `keyd reload` to re-read config), which are
+  # genuinely worth having on PATH. It gives you no daemon: nixpkgs' own `services.keyd` module is
+  # what defines the unit, creates the `keyd` group and renders `/etc/keyd`, and it does NOT add
+  # the package to `environment.systemPackages` itself (verified against a real `nixosSystem`
+  # evaluation, not assumed). So the two halves are complementary rather than redundant, and
+  # modules/nixos-backend.nix wires the option half whenever this role is filled.
+  inputRemappers.keyd = [ pkgs.keyd ];
+
   # ── Capability roles: booleans in `want`, package sets here ─────────────────────────────────
   #
   # `portals` is deliberately NOT a key here, unlike nixarch's table. On Arch, "install the portal
@@ -211,6 +224,26 @@ rec {
     screenshots = [ pkgs.grim pkgs.slurp ];
     clipboardHistory = [ pkgs.cliphist pkgs.wl-clipboard ];
     idleAndLock = [ pkgs.swayidle pkgs.swaylock ];
+
+    # BOTH application-indicator libraries -- see nixdesktop's own `appIndicators` option for why
+    # "both" is the point rather than an unpruned leftover: the sonames differ
+    # (`libappindicator3.so.1` vs `libayatana-appindicator3.so.1`), so a consumer that dlopens one
+    # cannot find the other, and the ecosystem never finished migrating.
+    #
+    # Two separate nixpkgs attributes, both forced to real derivations rather than assumed to
+    # exist (the legacy one's own pname carries a `-gtk3` suffix the attribute does not, which is
+    # exactly the kind of near-miss an existence check waves through).
+    appIndicators = [ pkgs.libappindicator pkgs.libayatana-appindicator ];
+
+    # A graphical duplicate/waste finder. ONE nixpkgs attribute provides the GUI here — its
+    # `meta.mainProgram` is the GUI binary (checked, not assumed), so no variant selection is
+    # needed on this platform. Arch splits the GUI and the headless build into separate package
+    # names, which is why nixarch's table names one explicitly and this one does not.
+    #
+    # The headless build is deliberately NOT added alongside: a terminal-first tool fails this
+    # repo's subject test and belongs to whichever repo owns the terminal. Same discipline as
+    # `fileManagerExtras` below not mirroring Arch's optdepends it does not need.
+    duplicateFinder = [ pkgs.czkawka ];
 
     # The plugins this boolean really exists for are NOT here — they are `thunarPlugins` above,
     # wired through `programs.thunar.plugins`. What IS here is the archive manager the archive
@@ -297,6 +330,46 @@ rec {
     # for its own reason; `lib.unique` in `packagesFor` makes choosing both free.
     theming = [ pkgs.nwg-look pkgs.adw-gtk3 pkgs.qt6Packages.qt6ct ];
 
+    # Synthetic typing: `wtype`, the Wayland counterpart of `xdotool type`. ONE package, the same
+    # word on both platforms — forced to a real derivation (`.drvPath`), not waved through by
+    # `hasAttrByPath`, which a throwing alias would also pass.
+    #
+    # Deliberately NOT `ydotool`, the other candidate, and the difference is a NixOS fact rather
+    # than a preference: ydotool injects at the uinput layer and therefore needs a privileged
+    # daemon plus a device permission story — `programs.ydotool.enable` exists precisely because a
+    # package alone does not give you a working one. wtype needs none of that. It is an ordinary
+    # unprivileged Wayland client speaking `virtual-keyboard-v1`, so the package IS the whole
+    # mechanism here exactly as it is on Arch, which is what keeps this capability symmetric across
+    # both backends instead of being a package on one platform and an option on the other.
+    syntheticTyping = [ pkgs.wtype ];
+
+    # General input automation: `ydotool`, which is the OTHER candidate the entry above declines,
+    # taken here on its own terms rather than as a substitute for it. See the `inputAutomation`
+    # option in profiles/desktop.nix for why the two are separate roles — that one types text
+    # through a compositor protocol, this one writes keys, pointer motion, buttons and scroll into
+    # `uinput`, which is a superset in capability and a subset in nothing. Both forced to real
+    # derivations (`.drvPath`), and `ydotool` is a plain top-level attribute with no alias behind
+    # it; `bin/` on the realized path holds `ydotool` and `ydotoold`, the same two commands the
+    # Arch package installs.
+    #
+    # A PARTIAL ANSWER ON THIS PLATFORM, AND MORE PARTIAL THAN ON ARCH — the same shape
+    # `inputRemappers` above and `portalPackages` below already have here, and stated for the same
+    # reason. `ydotool` speaks to `ydotoold`, a daemon holding `/dev/uinput`; the derivation ships
+    # both binaries and a user unit under `share/systemd/user`, and NO udev rule and no group, so
+    # `/dev/uinput` stays root-only and an ordinary user's daemon cannot open it. nixpkgs' own
+    # `programs.ydotool.enable` is what supplies the group and the device access.
+    #
+    # IT IS DELIBERATELY NOT WIRED, WHICH IS THE ONE PLACE THIS ROLE DIVERGES FROM keyd's. That
+    # option does not merely register a mechanism the way `services.keyd.enable` and
+    # `xdg.portal.extraPortals` do — it also RUNS `ydotoold`, a standing process able to inject
+    # input into every window on the seat. Turning that on as a side effect of "install the
+    # automation tool" would be this profile making a security decision on a consumer's behalf, and
+    # it would also break the symmetry the role does have: the Arch backend installs and starts
+    # nothing either, because that package's own unit ships disabled. So both platforms deliver
+    # exactly the tool, both say what is still missing, and a consumer that wants the daemon
+    # enables it through the option (here) or the vendor unit (there).
+    inputAutomation = [ pkgs.ydotool ];
+
     # Both top-level nixpkgs attributes, no throwing alias behind either name (unlike qt6ct just
     # above) — confirmed by forcing `.drvPath` on both, not merely checking `hasAttrByPath`, since
     # a throwing alias still passes that check. `chromium` here is the real open-source browser
@@ -360,8 +433,17 @@ rec {
       ++ resolve polkitAgents (want.polkitAgent or null)
       ++ resolve keyrings (want.keyring or null)
       ++ resolve osds (want.osd or null)
+      ++ resolve inputRemappers (want.input or null)
       ++ lib.optionals (want.launcher or null != null) [ pkgs.${want.launcher} ]
       ++ lib.optionals (want.terminal or null != null) [ pkgs.${want.terminal} ]
+      # Icon themes: free-form names resolved as top-level nixpkgs attributes, exactly like
+      # `launcher`/`terminal` above and `extraComponents` below, and for the same reason —
+      # nixdesktop names no theme itself, so there is no table to look one up in. An unresolvable
+      # name is a hard eval error here rather than a silent no-op, which is the right outcome:
+      # a distribution-specific asset (a name only one derivative's repository carries) simply does
+      # not exist on this platform, and finding that out at evaluation time is better than shipping
+      # a host whose chosen theme is a missing directory.
+      ++ map (name: pkgs.${name}) (want.iconThemes or [ ])
       ++ lib.concatLists (lib.mapAttrsToList
         (name: pkgs': lib.optionals (want.${name} or false) pkgs')
         capabilities)

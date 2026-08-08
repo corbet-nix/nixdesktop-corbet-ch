@@ -151,6 +151,36 @@ in
       '';
     };
 
+    input = lib.mkOption {
+      type = lib.types.nullOr (lib.types.enum [ "keyd" ]);
+      default = null;
+      description = ''
+        Keyboard remapping daemon, or null for none — the INPUT SUBSTRATE, which sits BELOW the
+        compositor rather than inside it. That placement is the whole reason this is a role of its
+        own instead of a compositor keybind: a daemon of this class rewrites events at the
+        evdev/uinput layer, so its mappings are in force in a TTY, in the display manager, in
+        every compositor and in an X11 session alike, and they survive a compositor restart. A
+        compositor's own keybinds can do none of that — they exist only while that compositor is
+        running and only for the windows it owns.
+
+        `keyd` is the one implementation this table knows. It reads `/etc/keyd/*.conf` and runs as
+        a system daemon.
+
+        THIS ROLE INSTALLS AND ENABLES; IT DOES NOT CONFIGURE. nixdesktop has no opinion about
+        which key should become which — that is exactly the kind of personal decision a shared
+        policy layer should stay out of, the same stance `theming` takes for appearance. A
+        remapping daemon with no config file remaps nothing and costs nothing; writing
+        `/etc/keyd/default.conf` is the consumer's own job.
+
+        NOT SYMMETRIC ACROSS PLATFORMS, and both backends say so in their own tables. On Arch the
+        package ships the daemon, its systemd unit and its udev rules into the one shared prefix,
+        so installing it is most of the work. On NixOS the package alone gives you only the client
+        binaries (`keyd monitor`, `keyd reload`) — the daemon, the `keyd` group and `/etc/keyd`
+        all come from `services.keyd.enable`, which the NixOS backend wires for you when this role
+        is filled, exactly as it already does for `services.gvfs.enable` behind `fileManager`.
+      '';
+    };
+
     screenshots = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -244,6 +274,128 @@ in
 
         Available on both platforms, unlike the two roles above — the asymmetry here is only in the
         package names, which is exactly what a backend is for.
+
+        It installs the TOOLS, not the assets they choose between: an icon set is `iconThemes`
+        below, and this profile names none of either.
+      '';
+    };
+
+    iconThemes = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "papirus-icon-theme" ];
+      description = ''
+        Icon theme packages to install, as backend-resolved names.
+
+        INSTALLING IS NOT SELECTING, and this option deliberately does only the first. Which theme
+        a session actually uses is `gtk-icon-theme-name` (and its Qt and cursor counterparts) —
+        written by `theming`'s configurator, by a home-manager `gtk` block, or by a dotfiles repo,
+        all of which are consumer-owned. What none of them can do is conjure a theme that is not
+        on disk: `theming` above installs the picker and exactly one asset (a GTK3 widget theme,
+        for a reason of its own), so a desktop that turns it on gets a chooser with nothing
+        distinctive to choose. This is the option that puts something in it.
+
+        A LIST, NOT A NAMED CHOICE, unlike `fileManager`/`polkitAgent`/`keyring`. Those roles are
+        genuinely exclusive — one file manager runs. Icon themes are not: they coexist on disk,
+        applications fall through a theme's `Inherits` chain to others, and a host reasonably keeps
+        several installed and selects between them at will. Modelling this as a single value would
+        be claiming a selection this option does not make.
+
+        FREE-FORM NAMES, resolved by the platform backend exactly like `extraComponents`,
+        `launcher` and `terminal` — so portability is the consumer's problem for these, and
+        deliberately so. This profile names no theme itself: an icon set is taste, and it is also
+        the kind of asset a distribution ships under a name nobody else uses.
+
+        A NAME HERE IS A SINGLE ATTRIBUTE, NOT A PATH, and on NixOS that is a real limit rather
+        than a formality. The backend resolves through `pkgs.''${name}`, so only a TOP-LEVEL
+        nixpkgs attribute is expressible: `papirus-icon-theme` is one and resolves, while KDE's
+        Breeze set lives at `kdePackages.breeze-icons` with nothing of that name at the top level,
+        so `breeze-icons` is a hard eval error on this platform even though the package plainly
+        exists. That is the same failure mode as a name only one distribution carries, and it gets
+        the same answer: the error is at evaluation time, and a NixOS consumer who wants a nested
+        set reaches for `environment.systemPackages` directly. Nothing here tries to parse dotted
+        paths — a backend that guessed at attribute paths would be inventing a second, weaker
+        package language beside the one nixpkgs already has.
+
+        Empty by default. A desktop that inherits whatever its distribution installed, or that
+        owns its appearance entirely from home-manager, sets nothing here.
+      '';
+    };
+
+    syntheticTyping = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Install a tool that types into the focused window as if from a keyboard — the Wayland
+        equivalent of `xdotool type`.
+
+        WHAT IT IS FOR: everything that has to put text somewhere it cannot paste. A password
+        manager filling a native login form, an expander turning an abbreviation into a
+        boilerplate block, a script driving an application that has no scripting interface of its
+        own. Pasting is not a substitute — many such targets refuse clipboard input outright, and
+        anything that goes through the clipboard leaves a secret sitting in it afterwards, which
+        is precisely what a password manager is trying not to do.
+
+        NOT THE SAME THING AS `input` ABOVE, and the two are worth keeping straight because both
+        are about keys. That role is a REMAPPING DAEMON below the compositor: it rewrites events
+        at the evdev/uinput layer, before any Wayland client sees them, which is what makes its
+        mappings hold in a TTY and across a compositor restart. This is a compositor CLIENT that
+        synthesizes new events through `virtual-keyboard-v1`, so it exists only inside a running
+        Wayland session and only where the compositor implements that protocol. They are also not
+        alternatives to one another — a host can want both, or either, which is why this is a
+        boolean capability rather than another entry in that role's enum.
+
+        A COMPOSITOR PERMISSION QUESTION, WHICH THIS ROLE DOES NOT ANSWER. `virtual-keyboard-v1`
+        lets any client that can reach it inject keystrokes into any other; some compositors gate
+        that, some do not. Installing the tool is the whole of what this option does — whether the
+        session's compositor exposes the protocol, and to whom, belongs to that compositor's own
+        configuration.
+
+        Off by default: nothing else in this profile needs it, and a desktop that never automates
+        input should not carry a keystroke injector.
+      '';
+    };
+
+    inputAutomation = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Install a general input-automation tool: one that synthesizes keyboard AND pointer events
+        at the DEVICE layer, below the compositor, rather than through a Wayland protocol.
+        `ydotool` is what both backends resolve this to.
+
+        THE THIRD ROLE ABOUT KEYS IN THIS PROFILE, and the one whose boundary is worth drawing
+        explicitly, because the obvious reading — "so it is the other `syntheticTyping`, or another
+        entry in `input`'s enum" — is wrong in both directions.
+
+        NOT `input`. That role is a REMAPPING daemon: it takes an event that already exists and
+        rewrites it into a different one, and it is an enum precisely because remapping is
+        exclusive — two daemons claiming the same devices fight. This synthesizes events that no
+        human produced, remaps nothing, and competes with nothing, so it is a boolean a host turns
+        on alongside whatever remapper it does or does not run.
+
+        NOT `syntheticTyping` EITHER, and the difference is capability, not implementation taste.
+        That one is a compositor CLIENT: it types TEXT into the focused window through
+        `virtual-keyboard-v1`, so it exists only inside a session whose compositor exposes that
+        protocol, and it cannot move a pointer or click. This is a `uinput` writer: it produces
+        keys, pointer motion, buttons and scroll, it works against a compositor that gates or
+        never implements the virtual-keyboard protocol, and it works with no compositor at all
+        (a TTY, a login screen). A host can want both; most hosts that automate anything do.
+
+        WHAT THE PACKAGE ALONE IS NOT, on either platform, because this role installs the package
+        and nothing else. The tool is a client that talks to `ydotoold`, a daemon holding
+        `/dev/uinput` open, and injecting anything needs that daemon running and that device
+        reachable. Neither backend starts it, and the two platforms leave DIFFERENT amounts of the
+        rest done: the Arch package ships both binaries, a disabled user unit and a udev rule
+        granting the `input` group access to `/dev/uinput`, so a consumer there enables one unit;
+        nixpkgs ships the two binaries and the same unit file but NO udev rule and no group, and
+        `programs.ydotool.enable` is the NixOS option that supplies those — deliberately not
+        wired here, because it also STARTS the daemon, and a persistent process that can inject
+        input into every other window is a decision a consumer makes, not a side effect of asking
+        for a tool. Each backend's table states its own half; neither pretends the package was the
+        whole mechanism.
+
+        Off by default, like `syntheticTyping` above and for a stronger version of the same reason.
       '';
     };
 
@@ -266,6 +418,77 @@ in
         Available on both platforms under the same two names — Arch's official repos and nixpkgs
         both carry `firefox` and `chromium` outright, so unlike `gvfsBackends` there is no
         per-platform asymmetry here for a consumer to know about.
+      '';
+    };
+
+    appIndicators = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        The tray-icon substrate: BOTH application-indicator libraries, the legacy one and its
+        maintained fork, together.
+
+        WHY BOTH, WHICH LOOKS LIKE AN OVERSIGHT AND IS NOT. They are not two builds of one thing
+        and they are not interchangeable — they ship DIFFERENT SONAMES
+        (`libappindicator3.so.1` versus `libayatana-appindicator3.so.1`). A program built or
+        `dlopen`ing against one simply does not find the other; there is no compatibility symlink
+        and no fallback in the loader. The ecosystem never finished migrating, so a desktop that
+        installs only the fork silently has no tray for whichever half of its applications still
+        reach for the original name. Installing one and calling the other legacy is the mistake
+        this role exists to prevent.
+
+        A SUBSTRATE, NOT AN APPLICATION, which is why it is a role at all. Nothing here is
+        something a user runs. These are libraries that a bar's status-notifier host and the
+        applications feeding it both need to be present for a tray icon to appear — the same
+        shape as the `input` role above, one layer over: infrastructure below the visible
+        components, whose absence shows up as a feature quietly missing rather than an error.
+
+        WHY ITS CONSUMERS ARE INVISIBLE TO A PACKAGE MANAGER, worth stating because it changes how
+        you check. These libraries are `dlopen`ed at runtime, not linked, so a distribution's
+        reverse-dependency query reports no dependents at all and reads exactly like "nothing uses
+        this". Inspecting a process map is no better unless a tray application happens to be
+        running at that moment. Scanning installed binaries for the soname is what actually
+        settles it — and on a real host it finds real consumers: a major cross-platform game/media
+        library references the legacy name for its tray support, and so does a widely used desktop
+        application framework's build tool. Both, in fact, reference BOTH names, which is the
+        clearest possible statement that the split is live.
+
+        Off by default, and a boolean over a fixed pair rather than a named choice, matching
+        `browsers` above: "pick one" is precisely the wrong interface here.
+      '';
+    };
+
+    duplicateFinder = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        A graphical duplicate/waste finder — the tool you point at a directory when a disk is
+        full and you want to know what is redundant rather than merely large. czkawka is the
+        implementation both backends resolve.
+
+        A DESKTOP APPLICATION, DELIBERATELY, AND THE SHAPE IS THE POINT. Everything this class of
+        tool does is destructive on confirmation, and the only thing that makes that safe is a
+        human choosing the scope each time it runs. Run as a locally-launched GUI it can only see
+        what the person at the keyboard hands it. Run as a always-on service with standing access
+        to a whole data set — mounted writable, wakeable by anything that can reach it — the same
+        program becomes a remote deletion capability over files nobody was looking at. Same
+        binary, opposite blast radius. This role exists to declare the first shape.
+
+        Boolean over a single implementation rather than a named choice, matching `browsers`
+        above rather than `fileManager`/`polkitAgent`: there is no second implementation worth
+        offering here, so a `nullOr (enum [...])` would be a choice with one option pretending to
+        be a policy. Off by default, for `browsers`' reason too — nothing else in this profile
+        needs it, and a large application should be asked for rather than inherited.
+
+        THE CLI IS NOT PART OF THIS ROLE. The project also ships a headless variant; a
+        terminal-first tool fails this repo's own subject test and belongs to whichever repo owns
+        the terminal, not here. Both backends resolve the GUI only.
+
+        NOT SYMMETRIC IN PACKAGING, though it is in behaviour. On NixOS one attribute provides
+        the GUI. On Arch the GUI has its own package name, which upstream ships only through the
+        AUR while at least one derivative carries a prebuilt one in its own repository — so the
+        Arch backend routes it through its AUR/repo split rather than naming it flatly. A
+        consumer sees none of that, which is what the backend indirection is for.
       '';
     };
 
@@ -307,6 +530,7 @@ in
       launcher
       terminal
       osd
+      input
       screenshots
       xwayland
       clipboardHistory
@@ -315,7 +539,12 @@ in
       fileManagerExtras
       gvfsBackends
       theming
+      iconThemes
+      syntheticTyping
+      inputAutomation
       browsers
+      appIndicators
+      duplicateFinder
       extraComponents
       ;
   };
