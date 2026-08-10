@@ -277,6 +277,13 @@
 
         swaylock = ./home/swaylock.nix;
         nwgBar = ./home/nwg-bar.nix;
+
+        # nwg-dock. Unlike nwgBar it models the COMMAND LINE too, because nwg-dock has no config
+        # file for position, icon size, output, autohide or the launcher button -- every one of
+        # those is an argv flag, so a hand-started dock is one whose configuration exists nowhere
+        # but in its own argv and vanishes with the process. It also carries the icon-replacement
+        # story, including the part it honestly cannot do itself; see the module's own header.
+        nwgDock = ./home/nwg-dock.nix;
         eww = ./home/eww.nix;
 
         # The config for the `terminal` role, never the terminal itself -- see home/foot.nix's own
@@ -367,12 +374,13 @@
           # under test is what nixpkgs' own `services/hardware/keyd.nix` does downstream of the one
           # boolean modules/nixos-backend.nix sets. The package alone is not a running daemon.
           input-substrate = import ./checks/input-substrate.nix { inherit pkgs nixpkgs system; };
-          # The three roles this profile fills with a package and nothing else -- synthetic typing,
-          # icon themes and input automation. A real `nixosSystem` again, but for the opposite
-          # reason to the two above: not because an option half could be forgotten, but because
-          # `iconThemes` resolves free-form strings through `pkgs.${name}` and only a real
-          # evaluation forces them -- and, for input automation, because the thing that has to stay
-          # false is one of nixpkgs' OWN options, which no stub could report on.
+          # The five roles this profile fills with a package and nothing else -- synthetic typing,
+          # icon themes, input automation, the backlight setter and wallpaper image sets. A real
+          # `nixosSystem` again, but for the opposite reason to the two above: not because an option
+          # half could be forgotten, but because `iconThemes`/`wallpapers` resolve free-form strings
+          # through `pkgs.${name}` and only a real evaluation forces them -- and, for input
+          # automation and brightness, because the thing that has to stay false or empty is one of
+          # nixpkgs' OWN options, which no stub could report on.
           asset-roles = import ./checks/asset-roles.nix { inherit pkgs nixpkgs system; };
           monitor-identity = import ./checks/monitor-identity.nix { inherit pkgs; };
           layout-geometry = import ./checks/layout-geometry.nix { inherit pkgs; };
