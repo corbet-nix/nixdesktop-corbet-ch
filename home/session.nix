@@ -194,9 +194,19 @@ let
 
   # A lock-at-start unit is a SESSION gate, not a long-running owner of the locker process. Keep a
   # systemd oneshot latch active for the graphical session lifetime: the first start either finds
-  # this exact locker already holding this Wayland display, or starts it and waits for `-f` to
-  # daemonize. Both paths return success, and RemainAfterExit keeps later Home Manager activations
-  # from re-locking a session whose human has already unlocked it.
+  # this exact locker already holding this Wayland display, or starts it according to the
+  # configured command's declared process contract. Both paths then return success, and
+  # RemainAfterExit keeps later Home Manager activations from re-locking a session whose human has
+  # already unlocked it.
+  #
+  # `-f` has no universal process contract, but it IS `--daemonize` for the default command,
+  # swaylock 1.8.6 (`-F`, not `-f`, is `--show-failed-attempts`), and for nixlock >= 0.1.3. Their
+  # launcher's successful EXIT is the readiness protocol: its parent waits until the compositor
+  # confirms the child holds the session lock. Process presence cannot substitute for that
+  # handshake because the not-yet-ready parent has the same executable and display as the eventual
+  # child. A custom or legacy command whose `-f` genuinely remains in the foreground instead needs
+  # backgrounding, or the oneshot and whole user manager remain in `starting` until human unlock.
+  # `lockAtStartCommandMode` makes the consumer state that command contract explicitly.
   #
   # Enumerate by UID only, then compare the untruncated executable basename as an ordinary quoted
   # string. `pgrep -x` compares Linux's 15-byte `comm` field and is therefore wrong for valid names
@@ -210,20 +220,88 @@ let
       id = lib.getExe' pkgs.coreutils "id";
       pgrep = lib.getExe' pkgs.procps "pgrep";
       readlink = lib.getExe' pkgs.coreutils "readlink";
+      sleep = lib.getExe' pkgs.coreutils "sleep";
       tr = lib.getExe' pkgs.coreutils "tr";
       grep = lib.getExe pkgs.gnugrep;
     in
     pkgs.writeShellScript "nixdesktop-lock-at-start" ''
       current_uid="$(${id} -u)"
-      for candidate_pid in $(${pgrep} -u "$current_uid" -f .); do
-        candidate_exe="$(${readlink} "/proc/$candidate_pid/exe" 2>/dev/null || true)"
-        [ "''${candidate_exe##*/}" = ${lockerName} ] || continue
-        if ${tr} '\0' '\n' < "/proc/$candidate_pid/environ" 2>/dev/null \
-          | ${grep} -Fqx -- "WAYLAND_DISPLAY=$WAYLAND_DISPLAY"; then
+      locker_is_running() {
+        for candidate_pid in $(${pgrep} -u "$current_uid" -f .); do
+          candidate_exe="$(${readlink} "/proc/$candidate_pid/exe" 2>/dev/null || true)"
+          [ "''${candidate_exe##*/}" = ${lockerName} ] || continue
+          if ${tr} '\0' '\n' < "/proc/$candidate_pid/environ" 2>/dev/null \
+            | ${grep} -Fqx -- "WAYLAND_DISPLAY=$WAYLAND_DISPLAY"; then
+            return 0
+          fi
+        done
+        return 1
+      }
+
+      if locker_is_running; then
+        exit 0
+      fi
+
+      ${
+        if cfg.idleAndLock.lockAtStartCommandMode == "foreground"
+        then ''
+          ${lockerName} -f &
+          launcher_pid=$!
+
+          # A foreground command has no completion handshake. Require two consecutive sightings of
+          # the configured executable on this display, rejecting exec-then-immediate-failure.
+          attempt=0
+          while [ "$attempt" -lt 100 ]; do
+            if locker_is_running; then
+              ${sleep} 0.05
+              if locker_is_running; then
+                exit 0
+              fi
+            fi
+            attempt=$((attempt + 1))
+            ${sleep} 0.05
+          done
+
+          echo "nixdesktop: foreground locker ${lockerName} did not stay running on $WAYLAND_DISPLAY" >&2
+          if kill -0 "$launcher_pid" 2>/dev/null; then
+            kill "$launcher_pid" 2>/dev/null || true
+          fi
+          wait "$launcher_pid" 2>/dev/null || true
+          exit 1
+        ''
+        else ''
+          ${lockerName} -f &
+          launcher_pid=$!
+
+          # The configured command promises that this launcher exits zero only after its child has
+          # acquired the session lock. Wait for that exact handshake; observing either the parent
+          # or child is not readiness. Bound a broken implementation so it cannot leave the user
+          # manager in `starting` forever.
+          attempt=0
+          while kill -0 "$launcher_pid" 2>/dev/null; do
+            if [ "$attempt" -ge 100 ]; then
+              echo "nixdesktop: daemonizing locker ${lockerName} did not complete its readiness handshake on $WAYLAND_DISPLAY" >&2
+              kill "$launcher_pid" 2>/dev/null || true
+              wait "$launcher_pid" 2>/dev/null || true
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+            ${sleep} 0.05
+          done
+
+          launcher_status=0
+          wait "$launcher_pid" || launcher_status=$?
+          if [ "$launcher_status" -ne 0 ]; then
+            echo "nixdesktop: daemonizing locker ${lockerName} failed its readiness handshake on $WAYLAND_DISPLAY (status=$launcher_status)" >&2
+            exit 1
+          fi
+          if ! locker_is_running; then
+            echo "nixdesktop: daemonizing locker ${lockerName} reported readiness without a surviving child on $WAYLAND_DISPLAY" >&2
+            exit 1
+          fi
           exit 0
-        fi
-      done
-      exec ${lockerName} -f
+        ''
+      }
     '';
 
   # ── The keyring PROVIDER, assembled HERE ───────────────────────────────────────────────────
@@ -633,9 +711,10 @@ let
     # idle" is a legitimate configuration (see the option's own doc), and tying this to the idle
     # daemon's existence would silently drop the only gate such a session has.
     #
-    # Type=oneshot + RemainAfterExit is the session-lifetime latch. The wrapper returns only after
-    # an existing locker was found or `swaylock -f` daemonized, then the unit remains active even
-    # after the human unlocks. PartOf=graphical-session.target clears the latch at session teardown.
+    # Type=oneshot + RemainAfterExit is the session-lifetime latch. The wrapper applies the
+    # configured command contract, returns only after that contract reports readiness, and then
+    # remains active even after the human unlocks. PartOf=graphical-session.target clears the
+    # latch at session teardown (and kills a still-running locker child through the unit's cgroup).
     // (lib.optionalAttrs (cfg.idleAndLock.enable && cfg.idleAndLock.lockAtStart) {
       "lock-at-start" = defaults {
         command = toString lockAtStartScript;
@@ -692,7 +771,7 @@ let
     //
     (lib.optionalAttrs
       (cfg.keyring.enable && cfg.keyring.oo7.enable && cfg.keyring.oo7.credential.enable
-        && cfg.keyring.oo7.credential.bootstrap.enable)
+      && cfg.keyring.oo7.credential.bootstrap.enable)
       {
         "oo7-keyring-bootstrap" = defaults {
           command = oo7BootstrapCommand;
@@ -1607,6 +1686,27 @@ in
           Independent of `lockAfterSeconds`: this fires once at session start, the idle daemon
           handles everything after. Setting this with `lockAfterSeconds = null` is legitimate --
           "gate the start, never lock on idle" -- and creates no idle daemon.
+        '';
+      };
+
+      lockAtStartCommandMode = lib.mkOption {
+        type = lib.types.enum [ "foreground" "daemonizing" ];
+        default = "daemonizing";
+        description = ''
+          The process contract implemented by `lockCommand -f` when `lockAtStart` starts it.
+
+          `daemonizing` means the launched parent exits zero only after a surviving child has
+          acquired the compositor's session lock, and exits nonzero on failure. The wrapper waits
+          for that parent instead of treating its mere presence as readiness, then verifies the
+          child. This is the default because it is the `-f`/`--daemonize` contract of both swaylock
+          1.8.6 (`-F`/`--show-failed-attempts` is a different flag) and nixlock >= 0.1.3. Setting
+          this mode for a command that merely forks without a post-lock readiness handshake would
+          make the gate dishonest.
+
+          `foreground` is an explicit compatibility mode for a custom or legacy command whose
+          `-f` genuinely remains as the lock-owning process. The wrapper backgrounds it and accepts
+          only a stable exact executable on this Wayland display; process stability cannot prove
+          compositor lock acquisition, so do not select it for a daemonizing command.
         '';
       };
 
