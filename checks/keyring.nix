@@ -18,10 +18,18 @@
 # provider" and "enabled with nothing to run" are the first genuinely INVALID states this module
 # can be put into, so they are the first real assertions -- and the first real `firedMessages`
 # reads, reusing checks/support.nix's own helper for exactly that purpose.
-{ pkgs, lib ? pkgs.lib }:
+{
+  pkgs,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
-  inherit (support) firedMessages matching countMatching report;
+  inherit (support)
+    firedMessages
+    matching
+    countMatching
+    report
+    ;
 
   # Identical stub to checks/idle-assembly.nix's own -- same six options, same reasoning (a stand-
   # in for "a host", matching the surface home-manager itself declares, not a simplification of
@@ -34,22 +42,44 @@ let
         type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
         default = { };
       };
-      home.packages = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      home.file = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
-      assertions = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      warnings = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
-      systemd.user = lib.mkOption { type = lib.types.anything; default = { }; };
+      home.packages = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      home.file = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      assertions = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      warnings = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
+      systemd.user = lib.mkOption {
+        type = lib.types.anything;
+        default = { };
+      };
     };
   };
 
-  evalWith = settings: (lib.evalModules {
-    modules = [
-      stubs
-      ../home/session.nix
-      { nixdesktop.session = { enable = true; } // settings; }
-    ];
-    specialArgs = { inherit pkgs; };
-  }).config;
+  evalWith =
+    settings:
+    (lib.evalModules {
+      modules = [
+        stubs
+        ../home/session.nix
+        {
+          nixdesktop.session = {
+            enable = true;
+          }
+          // settings;
+        }
+      ];
+      specialArgs = { inherit pkgs; };
+    }).config;
 
   # The intermediate `services.keyring` attrset -- pre-systemd-unit-rendering, same "read the
   # mechanism's own input, not the rendered unit text" choice checks/idle-assembly.nix's `idleUnit`
@@ -57,13 +87,19 @@ let
   # (either `keyring.enable = false`, or enabled with nothing to run -- the guard that keeps the
   # latter from ever reaching the generic submodule's non-nullable `command` option, see
   # home/session.nix's own comment on that `optionalAttrs` guard).
-  keyringService = settings:
-    let services = (evalWith settings).nixdesktop.session.services; in
+  keyringService =
+    settings:
+    let
+      services = (evalWith settings).nixdesktop.session.services;
+    in
     if services ? keyring then services.keyring else null;
 
   # Same shape, for the bootstrap convenience's own rendered entry.
-  bootstrapService = settings:
-    let services = (evalWith settings).nixdesktop.session.services; in
+  bootstrapService =
+    settings:
+    let
+      services = (evalWith settings).nixdesktop.session.services;
+    in
     if services ? "oo7-keyring-bootstrap" then services."oo7-keyring-bootstrap" else null;
 
   # `assertions` lands at the TOP LEVEL of the evaluated config (the stub's own flat option,
@@ -75,30 +111,45 @@ let
   # `nixdesktop.session.enable = true` always (via `evalWith`'s own `{ enable = true; } //
   # settings`) -- `settings` below is `{ keyring = {...}; }`-shaped, one level under that, mirroring
   # checks/idle-assembly.nix's own `merge`/`base` pattern for `idleAndLock`.
-  withKeyring = extra: { keyring = { enable = true; } // extra; };
+  withKeyring = extra: {
+    keyring = {
+      enable = true;
+    }
+    // extra;
+  };
 
   fakeOo7Command = "/nix/store/fake-oo7-server/libexec/oo7-daemon";
   fakeCredentialPath = "/etc/credstore.encrypted/oo7.keyring-encryption-password";
 
   # ── PROVIDER FIXTURES ────────────────────────────────────────────────────────────────────────
   oo7Service = keyringService (withKeyring {
-    oo7 = { enable = true; command = fakeOo7Command; };
+    oo7 = {
+      enable = true;
+      command = fakeOo7Command;
+    };
   });
 
   # `gnomeKeyring.command` has a working DEFAULT (unlike `oo7.command`, mandatory -- see that
   # option's own doc for why) -- this fixture deliberately does not set it, to prove the default
   # itself is what renders, not merely that a hand-supplied command round-trips.
-  gnomeService = keyringService (withKeyring { gnomeKeyring.enable = true; });
+  gnomeService = keyringService (withKeyring {
+    gnomeKeyring.enable = true;
+  });
 
   # Neither provider enabled -- the escape hatch alone, exactly the pre-existing (pre-this-pass)
   # usage pattern.
-  overrideOnlyService = keyringService (withKeyring { command = "custom-keyring --foreground"; });
+  overrideOnlyService = keyringService (withKeyring {
+    command = "custom-keyring --foreground";
+  });
 
   # The escape hatch used ALONGSIDE an enabled provider -- proves `serviceType`/`restart` still
   # follow `oo7.enable`, independent of what `command` literally says (see home/session.nix's own
   # comment on `keyring.command` for why that coupling is deliberate).
   overrideWithOo7Service = keyringService (withKeyring {
-    oo7 = { enable = true; command = fakeOo7Command; };
+    oo7 = {
+      enable = true;
+      command = fakeOo7Command;
+    };
     command = "custom-keyring --foreground";
   });
 
@@ -107,7 +158,10 @@ let
     oo7 = {
       enable = true;
       command = fakeOo7Command;
-      credential = { enable = true; path = fakeCredentialPath; };
+      credential = {
+        enable = true;
+        path = fakeCredentialPath;
+      };
     };
   });
 
@@ -115,15 +169,23 @@ let
 
   # ── ASSERTION FIXTURES ───────────────────────────────────────────────────────────────────────
   bothProvidersMsgs = keyringAssertionMessages (withKeyring {
-    oo7 = { enable = true; command = fakeOo7Command; };
+    oo7 = {
+      enable = true;
+      command = fakeOo7Command;
+    };
     gnomeKeyring.enable = true;
   });
 
   singleProviderMsgs = keyringAssertionMessages (withKeyring {
-    oo7 = { enable = true; command = fakeOo7Command; };
+    oo7 = {
+      enable = true;
+      command = fakeOo7Command;
+    };
   });
 
-  gnomeAloneMsgs = keyringAssertionMessages (withKeyring { gnomeKeyring.enable = true; });
+  gnomeAloneMsgs = keyringAssertionMessages (withKeyring {
+    gnomeKeyring.enable = true;
+  });
 
   noProviderNoCommandMsgs = keyringAssertionMessages (withKeyring { });
 
@@ -134,7 +196,11 @@ let
   disabledService = keyringService { keyring.enable = false; };
 
   credentialNoPathMsgs = keyringAssertionMessages (withKeyring {
-    oo7 = { enable = true; command = fakeOo7Command; credential.enable = true; };
+    oo7 = {
+      enable = true;
+      command = fakeOo7Command;
+      credential.enable = true;
+    };
   });
 
   # ── BOOTSTRAP FIXTURES ───────────────────────────────────────────────────────────────────────
@@ -143,25 +209,37 @@ let
 
   # The full, correctly-nested chain: oo7 the provider, its credential, and the bootstrap step
   # that reuses that same credential -- the shape a real host actually wants.
-  withBootstrap = extra: withKeyring ({
+  withBootstrap =
+    extra:
+    withKeyring (
+      {
+        oo7 = {
+          enable = true;
+          command = fakeOo7Command;
+          credential = {
+            enable = true;
+            path = fakeCredentialPath;
+            bootstrap = {
+              enable = true;
+              keyringPath = fakeKeyringPath;
+              oo7CliCommand = fakeOo7CliCommand;
+            };
+          };
+        };
+      }
+      // extra
+    );
+
+  bootstrapEnabledService = bootstrapService (withBootstrap { });
+  bootstrapDisabledService = bootstrapService (withKeyring {
     oo7 = {
       enable = true;
       command = fakeOo7Command;
       credential = {
         enable = true;
         path = fakeCredentialPath;
-        bootstrap = {
-          enable = true;
-          keyringPath = fakeKeyringPath;
-          oo7CliCommand = fakeOo7CliCommand;
-        };
       };
     };
-  } // extra);
-
-  bootstrapEnabledService = bootstrapService (withBootstrap { });
-  bootstrapDisabledService = bootstrapService (withKeyring {
-    oo7 = { enable = true; command = fakeOo7Command; credential = { enable = true; path = fakeCredentialPath; }; };
   });
 
   # bootstrap.enable = true but credential.enable left false -- the credential the bootstrap step
@@ -170,7 +248,11 @@ let
     oo7 = {
       enable = true;
       command = fakeOo7Command;
-      credential.bootstrap = { enable = true; keyringPath = fakeKeyringPath; oo7CliCommand = fakeOo7CliCommand; };
+      credential.bootstrap = {
+        enable = true;
+        keyringPath = fakeKeyringPath;
+        oo7CliCommand = fakeOo7CliCommand;
+      };
     };
   });
 
@@ -183,15 +265,18 @@ let
       oo7.credential = {
         enable = true;
         path = fakeCredentialPath;
-        bootstrap = { enable = true; keyringPath = fakeKeyringPath; oo7CliCommand = fakeOo7CliCommand; };
+        bootstrap = {
+          enable = true;
+          keyringPath = fakeKeyringPath;
+          oo7CliCommand = fakeOo7CliCommand;
+        };
       };
     };
   };
 
   results = {
     # ── THE PROVIDER CHOICE RENDERS THE RIGHT UNIT ────────────────────────────────────────────
-    "oo7 renders its own configured command verbatim" =
-      oo7Service.command == fakeOo7Command;
+    "oo7 renders its own configured command verbatim" = oo7Service.command == fakeOo7Command;
     "oo7 renders Type=simple -- confirmed against the real packaged 0.6.0 unit, never forking" =
       oo7Service.serviceType == "simple";
     "oo7 renders Restart=on-failure -- confirmed against the same unit, never no" =
@@ -223,14 +308,14 @@ let
     "keyring.enable = false trips no assertion, even with nothing configured underneath it" =
       countMatching "nothing tells it what to run" disabledNothingConfiguredMsgs == 0
       && countMatching "choose exactly one provider" disabledNothingConfiguredMsgs == 0;
-    "...and produces no unit either" =
-      disabledService == null;
+    "...and produces no unit either" = disabledService == null;
 
     # ── THE CREDENTIAL WIRING APPEARS WHEN ENABLED, NOT WHEN DISABLED ────────────────────────
     "oo7 with credential.enable carries loadCredentialEncrypted, keyed by the default credential ID" =
       oo7WithCredential ? loadCredentialEncrypted
       && oo7WithCredential.loadCredentialEncrypted ? "oo7.keyring-encryption-password"
-      && oo7WithCredential.loadCredentialEncrypted."oo7.keyring-encryption-password" == fakeCredentialPath;
+      &&
+        oo7WithCredential.loadCredentialEncrypted."oo7.keyring-encryption-password" == fakeCredentialPath;
     # The generic submodule DECLARES `loadCredentialEncrypted` (default `{ }`) on every instance,
     # so the key always EXISTS once evalModules resolves it -- `?` alone cannot distinguish "the
     # credential convenience populated this" from "the option merely defaulted". The VALUE is the
@@ -257,8 +342,7 @@ let
       && overrideWithOo7Service.restart == "on-failure";
 
     # ── THE MISSING MECHANISM: oo7 KEYRING BOOTSTRAP ─────────────────────────────────────────
-    "bootstrap.enable renders an oo7-keyring-bootstrap service" =
-      bootstrapEnabledService != null;
+    "bootstrap.enable renders an oo7-keyring-bootstrap service" = bootstrapEnabledService != null;
     "bootstrap command names both the configured oo7-cli command and the keyring path" =
       lib.hasInfix fakeOo7CliCommand bootstrapEnabledService.command
       && lib.hasInfix fakeKeyringPath bootstrapEnabledService.command
@@ -274,7 +358,9 @@ let
     "bootstrap orders itself Before the daemon's own unit (keyring.service), never After" =
       bootstrapEnabledService.before == [ "keyring.service" ];
     "bootstrap reuses the SAME LoadCredentialEncrypted as the daemon -- one credential, two readers" =
-      bootstrapEnabledService.loadCredentialEncrypted == { "oo7.keyring-encryption-password" = fakeCredentialPath; };
+      bootstrapEnabledService.loadCredentialEncrypted == {
+        "oo7.keyring-encryption-password" = fakeCredentialPath;
+      };
 
     "bootstrap.enable = false (the default) renders no such service at all" =
       bootstrapDisabledService == null;
@@ -283,7 +369,11 @@ let
       countMatching "credential.enable" bootstrapNoCredentialMsgs == 1;
     "...and produces no bootstrap service either (guarded, not merely warned about)" =
       bootstrapService (withKeyring {
-        oo7.credential.bootstrap = { enable = true; keyringPath = fakeKeyringPath; oo7CliCommand = fakeOo7CliCommand; };
+        oo7.credential.bootstrap = {
+          enable = true;
+          keyringPath = fakeKeyringPath;
+          oo7CliCommand = fakeOo7CliCommand;
+        };
       }) == null;
 
     "bootstrap.enable with oo7.enable = false trips its own named assertion" =

@@ -33,10 +33,24 @@
 # gap this pass exists to degrade explicitly. So layers three and four below use a stub, and a real
 # module tree, that both faithfully omit `systemd.user.services` — see `systemHostStubSystemManager`
 # and the real-`makeSystemConfig` fixtures for how that absence is itself part of the proof.
-{ pkgs, sessionModule, launcherModuleNixos, launcherModuleSystemManager, nixpkgs, system, systemManagerLib, lib ? pkgs.lib }:
+{
+  pkgs,
+  sessionModule,
+  launcherModuleNixos,
+  launcherModuleSystemManager,
+  nixpkgs,
+  system,
+  systemManagerLib,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
-  inherit (support) firedMessages matching countMatching report;
+  inherit (support)
+    firedMessages
+    matching
+    countMatching
+    report
+    ;
 
   # ── The same nixhost stand-in checks/session-devices.nix uses, narrowed to what
   # modules/session.nix reads (see that file's own header for why a stand-in and not the real
@@ -45,12 +59,18 @@ let
   envSubmodule = { ... }: {
     options = {
       resources.gpu = lib.mkOption {
-        type = lib.types.attrsOf (lib.types.submodule {
-          options.access = lib.mkOption {
-            type = lib.types.enum [ "none" "shared" "exclusive" ];
-            default = "none";
-          };
-        });
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            options.access = lib.mkOption {
+              type = lib.types.enum [
+                "none"
+                "shared"
+                "exclusive"
+              ];
+              default = "none";
+            };
+          }
+        );
         default = { };
       };
       environments = lib.mkOption {
@@ -62,8 +82,14 @@ let
 
   nixhostStub = { ... }: {
     options.nixhost = {
-      resources.gpu = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
-      environments = lib.mkOption { type = lib.types.attrsOf (lib.types.submodule envSubmodule); default = { }; };
+      resources.gpu = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      environments = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.submodule envSubmodule);
+        default = { };
+      };
     };
   };
 
@@ -75,16 +101,34 @@ let
   # `users.users` is read (never written) for the group-membership assertion.
   systemHostStub = { ... }: {
     options = {
-      systemd.services = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
-      systemd.user.services = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
-      systemd.tmpfiles.rules = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
+      systemd.services = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      systemd.user.services = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      systemd.tmpfiles.rules = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
       # NixOS's masking surface -- `systemd.units.<name>.enable = false`. Declared here because
       # this module writes it for a VT-backed seated session (see `vtGettyMaskUnits`).
-      systemd.units = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+      systemd.units = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
       # Read (never written) by `mkSeatedUnit`'s `ExecStartPost=` session-id import on every seated
       # compositor, and by the additional readiness bridge for a supportsNotify compositor.
-      systemd.package = lib.mkOption { type = lib.types.str; default = "/nix/store/fake-systemd"; };
-      users.users = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+      systemd.package = lib.mkOption {
+        type = lib.types.str;
+        default = "/nix/store/fake-systemd";
+      };
+      users.users = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
     };
   };
 
@@ -104,25 +148,58 @@ let
   # proof.
   systemHostStubSystemManager = { ... }: {
     options = {
-      systemd.services = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
-      systemd.tmpfiles.rules = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
+      systemd.services = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      systemd.tmpfiles.rules = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
       # system-manager's OWN masking surface (`nix/modules/systemd.nix`), a plain list -- not
       # NixOS's `systemd.units.<name>.enable`. The two planes genuinely differ here, which is why
       # modules/launcher.nix emits one or the other rather than a single shared write.
-      systemd.maskedUnits = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
-      systemd.package = lib.mkOption { type = lib.types.str; default = "/nix/store/fake-systemd"; };
-      users.users = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+      systemd.maskedUnits = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
+      systemd.package = lib.mkOption {
+        type = lib.types.str;
+        default = "/nix/store/fake-systemd";
+      };
+      users.users = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
       # DELIBERATELY NO `systemd.user.services` HERE -- see the comment above.
     };
   };
 
-  evalWith = modules: (lib.evalModules {
-    modules = [ support.hostStub systemHostStub nixhostStub sessionModule launcherModuleNixos ] ++ modules;
-  }).config;
+  evalWith =
+    modules:
+    (lib.evalModules {
+      modules = [
+        support.hostStub
+        systemHostStub
+        nixhostStub
+        sessionModule
+        launcherModuleNixos
+      ]
+      ++ modules;
+    }).config;
 
-  evalWithSystemManager = modules: (lib.evalModules {
-    modules = [ support.hostStub systemHostStubSystemManager nixhostStub sessionModule launcherModuleSystemManager ] ++ modules;
-  }).config;
+  evalWithSystemManager =
+    modules:
+    (lib.evalModules {
+      modules = [
+        support.hostStub
+        systemHostStubSystemManager
+        nixhostStub
+        sessionModule
+        launcherModuleSystemManager
+      ]
+      ++ modules;
+    }).config;
 
   # Two devices, matching nixgpu's own worked examples (see the review instructions this pass
   # implements): "ast" is a display-only device with NO render node (an AST-class BMC framebuffer,
@@ -134,18 +211,30 @@ let
   # this is the field the compositor's own env var actually reads.
   estateInventory = {
     ast = {
-      cardPath = "/dev/dri/by-path/pci-0000:03:00.0-card"; renderPath = null;
-      cardNamePath = "/dev/dri/by-name/ast-card"; renderNamePath = null;
+      cardPath = "/dev/dri/by-path/pci-0000:03:00.0-card";
+      renderPath = null;
+      cardNamePath = "/dev/dri/by-name/ast-card";
+      renderNamePath = null;
     };
     amd = {
-      cardPath = "/dev/dri/by-path/pci-0000:0a:00.0-card"; renderPath = "/dev/dri/by-path/pci-0000:0a:00.0-render";
-      cardNamePath = "/dev/dri/by-name/amd-card"; renderNamePath = "/dev/dri/by-name/amd-render";
+      cardPath = "/dev/dri/by-path/pci-0000:0a:00.0-card";
+      renderPath = "/dev/dri/by-path/pci-0000:0a:00.0-render";
+      cardNamePath = "/dev/dri/by-name/amd-card";
+      renderNamePath = "/dev/dri/by-name/amd-render";
     };
   };
-  primaryClaim = { ast.access = "exclusive"; amd.access = "none"; };
+  primaryClaim = {
+    ast.access = "exclusive";
+    amd.access = "none";
+  };
 
   baseModules = [
-    { nixhost = { resources.gpu = estateInventory; environments.primary.resources.gpu = primaryClaim; }; }
+    {
+      nixhost = {
+        resources.gpu = estateInventory;
+        environments.primary.resources.gpu = primaryClaim;
+      };
+    }
   ];
 
   # Gives "scroll" an already-absolute `command`, so the happy-path fixtures below resolve their
@@ -194,118 +283,199 @@ let
   # session whose seat has no VT, which is the estate's real, live case and therefore the one worth
   # exercising by default (`seatdVtBound == false`, `requiredGroups != [ ]`, no `XDG_VTNR` on the
   # unit). A VT-backed sibling is its own fixture, `vtBackedCfg`, below.
-  seated = extra: {
-    compositor = "scroll";
-    user = "alice";
-    delivery = "seated";
-    renderer = "software";
-    environment = "primary";
-    seat = "seat0";
-  } // extra;
+  seated =
+    extra:
+    {
+      compositor = "scroll";
+      user = "alice";
+      delivery = "seated";
+      renderer = "software";
+      environment = "primary";
+      seat = "seat0";
+    }
+    // extra;
 
-  headless = extra: {
-    compositor = "scroll";
-    user = "alice";
-    delivery = "headless";
-    renderer = "software";
-  } // extra;
+  headless =
+    extra:
+    {
+      compositor = "scroll";
+      user = "alice";
+      delivery = "headless";
+      renderer = "software";
+    }
+    // extra;
 
-  seatedCfg = evalWith (baseModules ++ [ absoluteCompositorOverride { nixdesktop.sessions.desk = seated { }; } ]);
-  headlessCfg = evalWith (baseModules ++ [ absoluteCompositorOverride { nixdesktop.sessions.remote = headless { }; } ]);
-  unknownCompositorCfg = evalWith (baseModules ++ [ { nixdesktop.sessions.desk = seated { compositor = "mystery"; }; } ]);
+  seatedCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.sessions.desk = seated { }; }
+    ]
+  );
+  headlessCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.sessions.remote = headless { }; }
+    ]
+  );
+  unknownCompositorCfg = evalWith (
+    baseModules ++ [ { nixdesktop.sessions.desk = seated { compositor = "mystery"; }; } ]
+  );
 
   # Deliberately declares a relative command with no package: exactly the unresolved shape the
   # assertion exists to catch.
-  unresolvedCommandCfg = evalWith (baseModules ++ [
-    {
-      nixdesktop.launcher.compositors.scroll = {
-        command = "scroll";
-        deviceEnvironment = [ "WLR_DRM_DEVICES" ];
-        rendererEnvironment.software.WLR_RENDERER = "pixman";
-        headlessEnvironment.WLR_BACKENDS = "headless";
-        supportsHeadless = true;
-      };
-    }
-    { nixdesktop.sessions.desk = seated { }; }
-  ]);
+  unresolvedCommandCfg = evalWith (
+    baseModules
+    ++ [
+      {
+        nixdesktop.launcher.compositors.scroll = {
+          command = "scroll";
+          deviceEnvironment = [ "WLR_DRM_DEVICES" ];
+          rendererEnvironment.software.WLR_RENDERER = "pixman";
+          headlessEnvironment.WLR_BACKENDS = "headless";
+          supportsHeadless = true;
+        };
+      }
+      { nixdesktop.sessions.desk = seated { }; }
+    ]
+  );
 
   # ── VT-BACKED, THE OTHER SEATED SHAPE ─────────────────────────────────────────────────────────
   # primary on the server owns VT 1 (see modules/session.nix's own example) -- `seatdVtBound ==
   # true`, `requiredGroups == [ ]`, the unit's own `Environment=` must carry `XDG_VTNR=1`, and must
   # carry NO `SEATD_VTBOUND` key at all (there is nothing to work around: a VT-bound seatd follows
   # the VT normally here). This is the estate's OTHER real, live case (primary), not a synthetic one.
-  vtBackedCfg = evalWith (baseModules ++ [ absoluteCompositorOverride { nixdesktop.sessions.desk = seated { vt = 1; }; } ]);
+  vtBackedCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.sessions.desk = seated { vt = 1; }; }
+    ]
+  );
 
   # ── THE VT's OTHER CLAIMANTS: the opt-out, and the seatless case ────────────────────────────
   # Both directions of `maskVtGetty` against the SAME VT-backed fixture above, plus the `vt = null`
   # case where there is no VT to have a getty on at all. Without these, "masks both instances"
   # would pass just as happily for a module that masked unconditionally.
-  vtBackedNoMaskCfg = evalWith (baseModules ++ [
-    absoluteCompositorOverride
-    { nixdesktop.sessions.desk = seated { vt = 1; maskVtGetty = false; }; }
-  ]);
+  vtBackedNoMaskCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      {
+        nixdesktop.sessions.desk = seated {
+          vt = 1;
+          maskVtGetty = false;
+        };
+      }
+    ]
+  );
 
   # ── permittedDevicePaths: A HOST-STATED PATH FOR A DEVICE CLASS NO INVENTORY OWNS ────────────
   # A by-path ALSA node -- the estate's own worked example (modules/session.nix's own doc, and the
   # commit that introduced this option) -- appended on top of the estate's real `primary` fixture,
   # so this proves the append composes with a real GPU claim rather than standing in for one.
   sndPath = "/dev/snd/by-path/pci-0000:0c:00.4";
-  devicePathsCfg = evalWith (baseModules ++ [
-    absoluteCompositorOverride
-    { nixdesktop.sessions.desk = seated { permittedDevicePaths = [ sndPath ]; }; }
-  ]);
+  devicePathsCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.sessions.desk = seated { permittedDevicePaths = [ sndPath ]; }; }
+    ]
+  );
 
   # ── GROUP MEMBERSHIP, THE THREE STATES ────────────────────────────────────────────────────────
   # `seatedCfg` itself is the THIRD state (no `users.users.alice` entry at all -- an externally-
   # managed identity) and needs no separate fixture; the assertion must be silent for it precisely
   # because this module cannot see a fact lldap owns.
-  groupsPresentCfg = evalWith (baseModules ++ [
-    absoluteCompositorOverride
-    { users.users.alice.extraGroups = [ "video" "render" "input" "seat" "wheel" ]; }
-    { nixdesktop.sessions.desk = seated { }; }
-  ]);
+  groupsPresentCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      {
+        users.users.alice.extraGroups = [
+          "video"
+          "render"
+          "input"
+          "seat"
+          "wheel"
+        ];
+      }
+      { nixdesktop.sessions.desk = seated { }; }
+    ]
+  );
 
-  groupsMissingCfg = evalWith (baseModules ++ [
-    absoluteCompositorOverride
-    { users.users.alice.extraGroups = [ "video" "wheel" ]; }
-    { nixdesktop.sessions.desk = seated { }; }
-  ]);
+  groupsMissingCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      {
+        users.users.alice.extraGroups = [
+          "video"
+          "wheel"
+        ];
+      }
+      { nixdesktop.sessions.desk = seated { }; }
+    ]
+  );
 
   # ── VIRTUAL OUTPUTS: THE CAPABILITY BOUNDARY, PROVEN BOTH WAYS ────────────────────────────────
   # This fixture's descriptor declares `supportsVirtualOutputs = false`; a session naming it with
   # `virtualOutputs != [ ]` must
   # fail the build, naming ciri, never silently producing a session with no display.
-  vo = [ { width = 1920; height = 1080; } ];
+  vo = [
+    {
+      width = 1920;
+      height = 1080;
+    }
+  ];
 
-  ciriVirtualOutputsCfg = evalWith (baseModules ++ [
-    ciriAbsoluteOverride
-    { nixdesktop.sessions.desk = seated { compositor = "ciri"; virtualOutputs = vo; }; }
-  ]);
+  ciriVirtualOutputsCfg = evalWith (
+    baseModules
+    ++ [
+      ciriAbsoluteOverride
+      {
+        nixdesktop.sessions.desk = seated {
+          compositor = "ciri";
+          virtualOutputs = vo;
+        };
+      }
+    ]
+  );
 
   # Same compositor, same override, but NO virtualOutputs declared -- proves the assertion is
   # keyed on `virtualOutputs != [ ]`, not on "this session merely names ciri".
-  ciriNoVirtualOutputsCfg = evalWith (baseModules ++ [
-    ciriAbsoluteOverride
-    { nixdesktop.sessions.desk = seated { compositor = "ciri"; }; }
-  ]);
+  ciriNoVirtualOutputsCfg = evalWith (
+    baseModules
+    ++ [
+      ciriAbsoluteOverride
+      { nixdesktop.sessions.desk = seated { compositor = "ciri"; }; }
+    ]
+  );
 
   # The Scroll integration fixture declares `supportsVirtualOutputs = true`; the estate's real
   # fixture (compositor defaults to "scroll" via the `seated`/`headless` helpers above) must trip
   # no such rejection at all.
-  scrollVirtualOutputsCfg = evalWith (baseModules ++ [
-    absoluteCompositorOverride
-    { nixdesktop.sessions.desk = seated { virtualOutputs = vo; }; }
-  ]);
+  scrollVirtualOutputsCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.sessions.desk = seated { virtualOutputs = vo; }; }
+    ]
+  );
 
   # A consumer can WITHDRAW the integration fixture's support with mkForce --
   # proving the assertion actually reads `nixdesktop.launcher.compositors.<name>.
   # supportsVirtualOutputs`, rather than special-casing the compositor NAME "scroll"/"ciri"
   # somewhere it never told us about.
-  scrollVirtualOutputsWithdrawnCfg = evalWith (baseModules ++ [
-    absoluteCompositorOverride
-    { nixdesktop.launcher.compositors.scroll.supportsVirtualOutputs = lib.mkForce false; }
-    { nixdesktop.sessions.desk = seated { virtualOutputs = vo; }; }
-  ]);
+  scrollVirtualOutputsWithdrawnCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.launcher.compositors.scroll.supportsVirtualOutputs = lib.mkForce false; }
+      { nixdesktop.sessions.desk = seated { virtualOutputs = vo; }; }
+    ]
+  );
 
   # ── XDG_CURRENT_DESKTOP: THE ONE ESCAPE-HATCH PROOF ─────────────────────────────────────────────
   # `currentDesktop`'s own doc already covers the estate's real fixture (`scroll`, exercised by
@@ -313,11 +483,14 @@ let
   # fallback-to-`name` shape (`ciriNoVirtualOutputsCfg`, already composed above, reused below rather
   # than duplicated). This is the one shape neither already exercises: a consumer overriding the
   # field explicitly, on a compositor whose BUILT-IN row already sets it, and winning.
-  currentDesktopOverrideCfg = evalWith (baseModules ++ [
-    absoluteCompositorOverride
-    { nixdesktop.launcher.compositors.scroll.currentDesktop = lib.mkForce "custom-desktop"; }
-    { nixdesktop.sessions.desk = seated { }; }
-  ]);
+  currentDesktopOverrideCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.launcher.compositors.scroll.currentDesktop = lib.mkForce "custom-desktop"; }
+      { nixdesktop.sessions.desk = seated { }; }
+    ]
+  );
 
   # Trips nixdisplay monitors-style raw-name detection (§8 assertion 10): a device NAME shaped
   # like the exact thing this design exists to remove, arriving from nixhost's claim exactly as it
@@ -326,22 +499,39 @@ let
   # proving this assertion fires never has to force `deviceAllowFor`/`cardNamePathsFor` (those are
   # read only from `systemd.services`, which this test never inspects for this fixture -- see this
   # file's own note by `firedMessages` below), so the missing fields are never a problem here.
-  rawNameCfg = evalWith (baseModules ++ [
-    {
-      nixhost = {
-        resources.gpu = { "card0" = { }; };
-        environments.primary.resources.gpu."card0".access = "exclusive";
-      };
-    }
-    { nixdesktop.sessions.desk = seated { }; }
-  ]);
+  rawNameCfg = evalWith (
+    baseModules
+    ++ [
+      {
+        nixhost = {
+          resources.gpu = {
+            "card0" = { };
+          };
+          environments.primary.resources.gpu."card0".access = "exclusive";
+        };
+      }
+      { nixdesktop.sessions.desk = seated { }; }
+    ]
+  );
 
   # A DRM card count never reaches three digits on any hardware this estate owns or is likely to;
   # checking every "cardD"/"renderDD" for a single digit D catches ANY literal numbered reference
   # regardless of how many digits it actually has (a two-or-more-digit number still starts with one
   # of these ten digits) without needing a real regex engine.
-  digits = [ "0" "1" "2" "3" "4" "5" "6" "7" "8" "9" ];
-  containsLiteralCardNumber = text:
+  digits = [
+    "0"
+    "1"
+    "2"
+    "3"
+    "4"
+    "5"
+    "6"
+    "7"
+    "8"
+    "9"
+  ];
+  containsLiteralCardNumber =
+    text:
     lib.any (d: lib.hasInfix ("card" + d) text) digits
     || lib.any (d: lib.hasInfix ("renderD" + d) text) digits;
 
@@ -363,8 +553,7 @@ let
   lightweightResults = {
     # ── SEATED IS A SYSTEM UNIT, NEVER A --user ONE ─────────────────────────────────────────────
     "a seated session is a system unit with PAMName=login and User= set" =
-      deskUnit.serviceConfig.PAMName == "login"
-      && deskUnit.serviceConfig.User == "alice";
+      deskUnit.serviceConfig.PAMName == "login" && deskUnit.serviceConfig.User == "alice";
 
     "a seated session never appears under systemd.user.services" =
       !(seatedCfg.systemd.user.services ? "nixdesktop-desk");
@@ -390,17 +579,18 @@ let
     "a VT-backed seated session masks autovt on its VT too" =
       vtBackedCfg.systemd.units."autovt@tty1.service".enable == false;
 
-    "a seatless session masks no getty at all" =
-      seatedCfg.systemd.units == { };
+    "a seatless session masks no getty at all" = seatedCfg.systemd.units == { };
 
-    "maskVtGetty = false leaves the VT's getty alone" =
-      vtBackedNoMaskCfg.systemd.units == { };
+    "maskVtGetty = false leaves the VT's getty alone" = vtBackedNoMaskCfg.systemd.units == { };
 
     # The system-manager plane uses a DIFFERENT mechanism for the same fact -- a plain list, not
     # `units.<name>.enable`. `enable = false` is a silent no-op there for a unit system-manager
     # does not itself generate, which is exactly how a mask can look applied and do nothing.
     "the system-manager plane masks through maskedUnits, not units.enable" =
-      vtBackedCfgSm.systemd.maskedUnits == [ "getty@tty1.service" "autovt@tty1.service" ];
+      vtBackedCfgSm.systemd.maskedUnits == [
+        "getty@tty1.service"
+        "autovt@tty1.service"
+      ];
 
     "a seatless session masks nothing on the system-manager plane either" =
       seatedCfgSm.systemd.maskedUnits == [ ];
@@ -429,7 +619,13 @@ let
 
     "DeviceAllow includes the static tty/pts/input floor a graphical session needs" =
       lib.all (e: lib.elem e deskUnit.serviceConfig.DeviceAllow)
-        [ "/dev/ptmx rw" "/dev/tty rw" "char-tty rw" "char-pts rw" "char-input rw" ];
+        [
+          "/dev/ptmx rw"
+          "/dev/tty rw"
+          "char-tty rw"
+          "char-pts rw"
+          "char-input rw"
+        ];
 
     "DeviceAllow includes the permitted device's card node, and no render node for it (ast has none)" =
       lib.elem "/dev/dri/by-path/pci-0000:03:00.0-card rw" deskUnit.serviceConfig.DeviceAllow
@@ -449,19 +645,28 @@ let
 
     "permittedDevicePaths entries land LAST, after the static tty/input floor and the derived DRM paths" =
       devicePathsUnit.serviceConfig.DeviceAllow == [
-        "/dev/ptmx rw" "/dev/tty rw" "char-tty rw" "char-pts rw" "char-input rw"
+        "/dev/ptmx rw"
+        "/dev/tty rw"
+        "char-tty rw"
+        "char-pts rw"
+        "char-input rw"
         "/dev/dri/by-path/pci-0000:03:00.0-card rw"
         "${sndPath} rw"
       ];
 
     "a session declaring no permittedDevicePaths (the default) renders EXACTLY the pre-feature DeviceAllow, with nothing appended" =
       deskUnit.serviceConfig.DeviceAllow == [
-        "/dev/ptmx rw" "/dev/tty rw" "char-tty rw" "char-pts rw" "char-input rw"
+        "/dev/ptmx rw"
+        "/dev/tty rw"
+        "char-tty rw"
+        "char-pts rw"
+        "char-input rw"
         "/dev/dri/by-path/pci-0000:03:00.0-card rw"
       ];
 
     "nixdesktop.launcher.deviceFence mirrors permittedDevicePaths identically to the unit, single-sourced" =
-      devicePathsCfg.nixdesktop.launcher.deviceFence.desk.deviceAllow == devicePathsUnit.serviceConfig.DeviceAllow;
+      devicePathsCfg.nixdesktop.launcher.deviceFence.desk.deviceAllow
+      == devicePathsUnit.serviceConfig.DeviceAllow;
 
     "DevicePolicy stays closed even when permittedDevicePaths widens the allowlist" =
       devicePathsUnit.serviceConfig.DevicePolicy == "closed";
@@ -479,11 +684,16 @@ let
       lib.hasPrefix "/" deskUnit.serviceConfig.ExecStart;
 
     # ── WLR_DRM_DEVICES: BY-NAME, COLON-FREE -- THE ENTIRE POINT OF cardNamePath ────────────────
-    "the compositor's own device env var carries the colon-free by-name card path" =
-      lib.any (e: e == "WLR_DRM_DEVICES=/dev/dri/by-name/ast-card") deskUnit.serviceConfig.Environment;
+    "the compositor's own device env var carries the colon-free by-name card path" = lib.any (
+      e: e == "WLR_DRM_DEVICES=/dev/dri/by-name/ast-card"
+    ) deskUnit.serviceConfig.Environment;
 
     "WLR_DRM_DEVICES contains no colon at all" =
-      let e = lib.head (lib.filter (x: lib.hasPrefix "WLR_DRM_DEVICES=" x) deskUnit.serviceConfig.Environment); in
+      let
+        e = lib.head (
+          lib.filter (x: lib.hasPrefix "WLR_DRM_DEVICES=" x) deskUnit.serviceConfig.Environment
+        );
+      in
       !(lib.hasInfix ":" e);
 
     # ── XDG_VTNR: PRESENT IFF vt != null -- SEE THIS FILE'S HEADER AND modules/launcher.nix's OWN
@@ -492,11 +702,13 @@ let
       !(lib.any (e: lib.hasPrefix "XDG_VTNR=" e) deskUnit.serviceConfig.Environment);
 
     "a VT-backed seated session's unit carries XDG_VTNR set to the declared VT (primary's own shape)" =
-      lib.any (e: e == "XDG_VTNR=1") vtBackedUnit.serviceConfig.Environment;
+      lib.any (e: e == "XDG_VTNR=1")
+        vtBackedUnit.serviceConfig.Environment;
 
     # ── SEATD_VTBOUND: PRESENT EXACTLY WHEN THE SEAT HAS NO VT ──────────────────────────────────
-    "a non-VT-backed seated session's unit exports SEATD_VTBOUND=0" =
-      lib.any (e: e == "SEATD_VTBOUND=0") deskUnit.serviceConfig.Environment;
+    "a non-VT-backed seated session's unit exports SEATD_VTBOUND=0" = lib.any (
+      e: e == "SEATD_VTBOUND=0"
+    ) deskUnit.serviceConfig.Environment;
 
     "a VT-backed seated session's unit carries no SEATD_VTBOUND at all" =
       !(lib.any (e: lib.hasPrefix "SEATD_VTBOUND=" e) vtBackedUnit.serviceConfig.Environment);
@@ -508,10 +720,11 @@ let
     # ── NEVER A LITERAL CARD NUMBER, ANYWHERE ON THE RENDERED UNIT ──────────────────────────────
     "no literal card or render-node number appears anywhere on the seated unit" =
       let
-        allText = lib.concatStringsSep "\n"
-          (deskUnit.serviceConfig.DeviceAllow
-            ++ [ deskUnit.serviceConfig.ExecStart ]
-            ++ deskUnit.serviceConfig.Environment);
+        allText = lib.concatStringsSep "\n" (
+          deskUnit.serviceConfig.DeviceAllow
+          ++ [ deskUnit.serviceConfig.ExecStart ]
+          ++ deskUnit.serviceConfig.Environment
+        );
       in
       !(containsLiteralCardNumber allText);
 
@@ -523,7 +736,9 @@ let
       countMatching "needs group(s)" (firedMessages groupsMissingCfg) == 1;
 
     "the missing-groups message names the absent groups and the present-but-irrelevant one is not mistaken for satisfying them" =
-      let m = lib.head (matching "needs group(s)" (firedMessages groupsMissingCfg)); in
+      let
+        m = lib.head (matching "needs group(s)" (firedMessages groupsMissingCfg));
+      in
       lib.hasInfix "render" m && lib.hasInfix "input" m && lib.hasInfix "seat" m;
 
     "a NixOS-managed user with every required group trips no such assertion" =
@@ -534,7 +749,9 @@ let
       countMatching "is neither one of" (firedMessages unknownCompositorCfg) == 1;
 
     "the unknown-compositor message names the session and the compositor" =
-      let m = lib.head (matching "is neither one of" (firedMessages unknownCompositorCfg)); in
+      let
+        m = lib.head (matching "is neither one of" (firedMessages unknownCompositorCfg));
+      in
       lib.hasInfix ''sessions.desk names compositor "mystery"'' m;
 
     "a known compositor (the estate's real fixture) produces no such failure" =
@@ -555,7 +772,9 @@ let
       countMatching "cannot create one" (firedMessages ciriVirtualOutputsCfg) == 1;
 
     "the ciri-virtualOutputs failure names the session and the compositor" =
-      let m = lib.head (matching "cannot create one" (firedMessages ciriVirtualOutputsCfg)); in
+      let
+        m = lib.head (matching "cannot create one" (firedMessages ciriVirtualOutputsCfg));
+      in
       lib.hasInfix "nixdesktop.sessions.desk" m && lib.hasInfix ''compositor "ciri"'' m;
 
     "the same ciri session with NO virtualOutputs declared trips no such rejection" =
@@ -600,29 +819,36 @@ let
       && lib.hasInfix "/etc/profiles/per-user/alice/bin" path
       && lib.hasInfix "/usr/bin" path;
 
-    "a compositor descriptor may use its own declared desktop name" =
-      lib.any (e: e == "XDG_CURRENT_DESKTOP=ciri")
-        ciriNoVirtualOutputsCfg.systemd.services."nixdesktop-desk".serviceConfig.Environment;
+    "a compositor descriptor may use its own declared desktop name" = lib.any (
+      e: e == "XDG_CURRENT_DESKTOP=ciri"
+    ) ciriNoVirtualOutputsCfg.systemd.services."nixdesktop-desk".serviceConfig.Environment;
 
     "a consumer can override a compositor descriptor's currentDesktop, and the override wins" =
       lib.any (e: e == "XDG_CURRENT_DESKTOP=custom-desktop")
         currentDesktopOverrideCfg.systemd.services."nixdesktop-desk".serviceConfig.Environment;
 
     "the override does not also leave the integration value sitting in the same unit" =
-      !(lib.any (e: e == "XDG_CURRENT_DESKTOP=scroll")
-        currentDesktopOverrideCfg.systemd.services."nixdesktop-desk".serviceConfig.Environment);
+      !(lib.any (
+        e: e == "XDG_CURRENT_DESKTOP=scroll"
+      ) currentDesktopOverrideCfg.systemd.services."nixdesktop-desk".serviceConfig.Environment);
 
     "every seated compositor imports logind's dynamic display-session id into the user manager" =
-      let post = deskUnit.serviceConfig.ExecStartPost; in
+      let
+        post = deskUnit.serviceConfig.ExecStartPost;
+      in
       lib.length post == 1
       && lib.hasInfix "loginctl show-user \"alice\" --property=Display --value" (lib.head post)
-      && lib.hasInfix "systemctl show \"nixdesktop-desk.service\" --property=MainPID --value" (lib.head post)
+      && lib.hasInfix "systemctl show \"nixdesktop-desk.service\" --property=MainPID --value" (
+        lib.head post
+      )
       && lib.hasInfix "loginctl show-session \"$session_id\" --property=Leader --value" (lib.head post)
       && lib.hasInfix "test \"$leader\" = \"$main_pid\"" (lib.head post)
       && lib.hasInfix "set-environment \"XDG_SESSION_ID=$session_id\"" (lib.head post);
 
     "a notify compositor imports XDG_SESSION_ID before its graphical-session bridge starts" =
-      let post = ciriNoVirtualOutputsCfg.systemd.services."nixdesktop-desk".serviceConfig.ExecStartPost; in
+      let
+        post = ciriNoVirtualOutputsCfg.systemd.services."nixdesktop-desk".serviceConfig.ExecStartPost;
+      in
       lib.length post == 2
       && lib.hasInfix "set-environment" (lib.elemAt post 0)
       && lib.hasInfix "start ciri.service" (lib.elemAt post 1);
@@ -633,20 +859,44 @@ let
   # Mirrors the lightweight NixOS layer above, but wired to `launcherModuleSystemManager` and the
   # `systemHostStubSystemManager` fixture that faithfully omits `systemd.user.services` -- see that
   # stub's own comment for why its absence is itself part of the proof.
-  seatedCfgSm = evalWithSystemManager (baseModules ++ [ absoluteCompositorOverride { nixdesktop.sessions.desk = seated { }; } ]);
-  vtBackedCfgSm = evalWithSystemManager (baseModules ++ [ absoluteCompositorOverride { nixdesktop.sessions.desk = seated { vt = 1; }; } ]);
-  headlessUnsupportedCfgSm = evalWithSystemManager (baseModules ++ [ absoluteCompositorOverride { nixdesktop.sessions.remote = headless { }; } ]);
-  ciriNoVirtualOutputsCfgSm = evalWithSystemManager (baseModules ++ [
-    ciriAbsoluteOverride
-    { nixdesktop.sessions.desk = seated { compositor = "ciri"; }; }
-  ]);
+  seatedCfgSm = evalWithSystemManager (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.sessions.desk = seated { }; }
+    ]
+  );
+  vtBackedCfgSm = evalWithSystemManager (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.sessions.desk = seated { vt = 1; }; }
+    ]
+  );
+  headlessUnsupportedCfgSm = evalWithSystemManager (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.sessions.remote = headless { }; }
+    ]
+  );
+  ciriNoVirtualOutputsCfgSm = evalWithSystemManager (
+    baseModules
+    ++ [
+      ciriAbsoluteOverride
+      { nixdesktop.sessions.desk = seated { compositor = "ciri"; }; }
+    ]
+  );
 
   # permittedDevicePaths, same fixture shape as the lightweight NixOS layer above (`sndPath`,
   # `devicePathsCfg`) but composed against the system-manager plane's own stub.
-  devicePathsCfgSm = evalWithSystemManager (baseModules ++ [
-    absoluteCompositorOverride
-    { nixdesktop.sessions.desk = seated { permittedDevicePaths = [ sndPath ]; }; }
-  ]);
+  devicePathsCfgSm = evalWithSystemManager (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.sessions.desk = seated { permittedDevicePaths = [ sndPath ]; }; }
+    ]
+  );
   devicePathsUnitSm = devicePathsCfgSm.systemd.services."nixdesktop-desk";
 
   deskUnitSm = seatedCfgSm.systemd.services."nixdesktop-desk";
@@ -665,8 +915,7 @@ let
 
   lightweightSystemManagerResults = {
     "SM: a seated session on the system-manager plane is a system unit with PAMName=login and User= set" =
-      deskUnitSm.serviceConfig.PAMName == "login"
-      && deskUnitSm.serviceConfig.User == "alice";
+      deskUnitSm.serviceConfig.PAMName == "login" && deskUnitSm.serviceConfig.User == "alice";
 
     "SM: DeviceAllow/DevicePolicy/ExecStart render identically to the NixOS plane for the same fixture" =
       deskUnitSm.serviceConfig.DevicePolicy == "closed"
@@ -675,18 +924,24 @@ let
       && lib.hasPrefix "/" deskUnitSm.serviceConfig.ExecStart;
 
     "SM: deviceFence mirrors the unit identically to the NixOS plane too" =
-      seatedCfgSm.nixdesktop.launcher.deviceFence.desk.deviceAllow == deskUnitSm.serviceConfig.DeviceAllow;
+      seatedCfgSm.nixdesktop.launcher.deviceFence.desk.deviceAllow
+      == deskUnitSm.serviceConfig.DeviceAllow;
 
     # ── permittedDevicePaths ON THE SYSTEM-MANAGER PLANE, IDENTICALLY ─────────────────────────
     "SM: permittedDevicePaths entries land LAST, after the static floor and the derived DRM paths" =
       devicePathsUnitSm.serviceConfig.DeviceAllow == [
-        "/dev/ptmx rw" "/dev/tty rw" "char-tty rw" "char-pts rw" "char-input rw"
+        "/dev/ptmx rw"
+        "/dev/tty rw"
+        "char-tty rw"
+        "char-pts rw"
+        "char-input rw"
         "/dev/dri/by-path/pci-0000:03:00.0-card rw"
         "${sndPath} rw"
       ];
 
     "SM: deviceFence mirrors permittedDevicePaths identically to the unit too" =
-      devicePathsCfgSm.nixdesktop.launcher.deviceFence.desk.deviceAllow == devicePathsUnitSm.serviceConfig.DeviceAllow;
+      devicePathsCfgSm.nixdesktop.launcher.deviceFence.desk.deviceAllow
+      == devicePathsUnitSm.serviceConfig.DeviceAllow;
 
     "SM: DevicePolicy stays closed even when permittedDevicePaths widens the allowlist" =
       devicePathsUnitSm.serviceConfig.DevicePolicy == "closed";
@@ -702,7 +957,9 @@ let
       countMatching "system-manager plane of" (firedMessages headlessUnsupportedCfgSm) == 1;
 
     "SM: the headless-unsupported message names the offending session" =
-      let m = lib.head (matching "system-manager plane of" (firedMessages headlessUnsupportedCfgSm)); in
+      let
+        m = lib.head (matching "system-manager plane of" (firedMessages headlessUnsupportedCfgSm));
+      in
       lib.hasInfix "nixdesktop.sessions.remote" m;
 
     "SM: the same headless session composed on the NixOS plane trips no such rejection" =
@@ -711,11 +968,14 @@ let
     "SM: a seated session (the estate's real fixture) trips no headless-unsupported rejection" =
       countMatching "system-manager plane of" (firedMessages seatedCfgSm) == 0;
 
-    "SM: the seated unit carries XDG_CURRENT_DESKTOP=scroll, identically to the NixOS plane" =
-      lib.any (e: e == "XDG_CURRENT_DESKTOP=scroll") deskUnitSm.serviceConfig.Environment;
+    "SM: the seated unit carries XDG_CURRENT_DESKTOP=scroll, identically to the NixOS plane" = lib.any (
+      e: e == "XDG_CURRENT_DESKTOP=scroll"
+    ) deskUnitSm.serviceConfig.Environment;
 
     "SM: the seated unit uses the foreign host's complete systemd clients" =
-      let post = lib.head deskUnitSm.serviceConfig.ExecStartPost; in
+      let
+        post = lib.head deskUnitSm.serviceConfig.ExecStartPost;
+      in
       lib.hasInfix "/usr/bin/loginctl show-user" post
       && lib.hasInfix "/usr/bin/loginctl show-session" post
       && lib.hasInfix "/usr/bin/systemctl show" post
@@ -723,7 +983,9 @@ let
       && !(lib.hasInfix "systemd-minimal" post);
 
     "SM: a notify compositor also uses the foreign host systemctl for its readiness bridge" =
-      let post = ciriNoVirtualOutputsCfgSm.systemd.services."nixdesktop-desk".serviceConfig.ExecStartPost; in
+      let
+        post = ciriNoVirtualOutputsCfgSm.systemd.services."nixdesktop-desk".serviceConfig.ExecStartPost;
+      in
       lib.length post == 2
       && lib.hasPrefix "+/usr/bin/systemctl" (lib.elemAt post 1)
       && !(lib.hasInfix "systemd-minimal" (lib.elemAt post 1));
@@ -744,26 +1006,33 @@ let
   # headless-on-this-plane proof below is checked via `builtins.tryEval` confirming the throw
   # happens, exactly like nixram's own `evalFails` helper, not by inspecting an `assertions` list
   # post-hoc the way the lightweight layer above does.
-  realSystemManagerFor = extraConfig: systemManagerLib.makeSystemConfig {
-    modules = [
-      nixhostStub
-      sessionModule
-      launcherModuleSystemManager
-      {
-        nixhost = { resources.gpu = estateInventory; environments.primary.resources.gpu = primaryClaim; };
-        nixdesktop.launcher.compositors.scroll = scrollDescriptor;
-        nixpkgs.hostPlatform = system;
-      }
-      extraConfig
-    ];
-  };
+  realSystemManagerFor =
+    extraConfig:
+    systemManagerLib.makeSystemConfig {
+      modules = [
+        nixhostStub
+        sessionModule
+        launcherModuleSystemManager
+        {
+          nixhost = {
+            resources.gpu = estateInventory;
+            environments.primary.resources.gpu = primaryClaim;
+          };
+          nixdesktop.launcher.compositors.scroll = scrollDescriptor;
+          nixpkgs.hostPlatform = system;
+        }
+        extraConfig
+      ];
+    };
 
   # `permittedDevicePaths` is on this fixture too, deliberately -- see `deviceAllowLines`'s own
   # comment: the ordering proof below needs the REAL rendered unit text, not the lightweight
   # layers' pre-render Nix list, and the estate's real `primary` claim (a genuine DRM device
   # already permitted) is what proves the append composes with a real GPU claim rather than
   # standing in for one.
-  realSystemManagerSeated = realSystemManagerFor { nixdesktop.sessions.desk = seated { permittedDevicePaths = [ sndPath ]; }; };
+  realSystemManagerSeated = realSystemManagerFor {
+    nixdesktop.sessions.desk = seated { permittedDevicePaths = [ sndPath ]; };
+  };
 
   # `deepSeq` here is CORRECT for the negative (fails-outright) proof, and would be WRONG for a
   # positive one -- the two are not symmetric. `makeSystemConfig` returns `returnIfNoAssertions
@@ -793,15 +1062,14 @@ let
   # other option this repo does not touch) on EITHER branch, so a regression here reports as a
   # normal, named, readable check failure exactly like every other assertion in this file, rather
   # than an opaque internal Nix error.
-  realSystemManagerFails = extraConfig:
-    !(builtins.tryEval (builtins.seq (realSystemManagerFor extraConfig) true)).success;
+  realSystemManagerFails =
+    extraConfig: !(builtins.tryEval (builtins.seq (realSystemManagerFor extraConfig) true)).success;
 
   deskUnitTextSm = realSystemManagerSeated.config.systemd.units."nixdesktop-desk.service".text;
 
   realSystemManagerResults = {
     "REAL SYSTEM-MANAGER: the seated unit is a systemd.services unit with PAMName=login and User=alice" =
-      lib.hasInfix "PAMName=login\n" deskUnitTextSm
-      && lib.hasInfix "User=alice\n" deskUnitTextSm;
+      lib.hasInfix "PAMName=login\n" deskUnitTextSm && lib.hasInfix "User=alice\n" deskUnitTextSm;
 
     "REAL SYSTEM-MANAGER: the rendered seated unit's ExecStart is absolute" =
       lib.hasInfix "ExecStart=/nix/store/fake-scroll-path/bin/scroll\n" deskUnitTextSm;
@@ -819,8 +1087,7 @@ let
     "REAL SYSTEM-MANAGER: the rendered seated unit's Environment carries the colon-free WLR_DRM_DEVICES" =
       lib.hasInfix "WLR_DRM_DEVICES=/dev/dri/by-name/ast-card" deskUnitTextSm;
 
-    "REAL SYSTEM-MANAGER: no ExecStartPre line at all" =
-      !(lib.hasInfix "ExecStartPre=" deskUnitTextSm);
+    "REAL SYSTEM-MANAGER: no ExecStartPre line at all" = !(lib.hasInfix "ExecStartPre=" deskUnitTextSm);
 
     "REAL SYSTEM-MANAGER: no literal card or render-node number anywhere in the rendered unit" =
       !(containsLiteralCardNumber deskUnitTextSm);
@@ -873,10 +1140,16 @@ let
       sessionModule
       launcherModuleNixos
       {
-        nixhost = { resources.gpu = estateInventory; environments.primary.resources.gpu = primaryClaim; };
+        nixhost = {
+          resources.gpu = estateInventory;
+          environments.primary.resources.gpu = primaryClaim;
+        };
         # `permittedDevicePaths` rides the same VT-backed fixture -- see `deviceAllowLines`'s own
         # comment for why the ordering proof below needs this REAL rendered text.
-        nixdesktop.sessions.desk = seated { vt = 1; permittedDevicePaths = [ sndPath ]; };
+        nixdesktop.sessions.desk = seated {
+          vt = 1;
+          permittedDevicePaths = [ sndPath ];
+        };
         nixdesktop.sessions.remote = headless { };
         nixdesktop.launcher.compositors.scroll = scrollDescriptor;
         system.stateVersion = "24.11";
@@ -898,8 +1171,7 @@ let
       && !(realSystem.config.systemd.user.services ? "nixdesktop-desk");
 
     "REAL SYSTEM: the rendered seated unit carries PAMName=login and User=alice" =
-      lib.hasInfix "PAMName=login\n" deskUnitText
-      && lib.hasInfix "User=alice\n" deskUnitText;
+      lib.hasInfix "PAMName=login\n" deskUnitText && lib.hasInfix "User=alice\n" deskUnitText;
 
     "REAL SYSTEM: the rendered seated unit's ExecStart is an absolute path" =
       lib.hasInfix "ExecStart=/nix/store/fake-scroll-path/bin/scroll\n" deskUnitText;
@@ -912,7 +1184,13 @@ let
 
     "REAL SYSTEM: the rendered seated unit's DeviceAllow includes the static tty/pts/input floor" =
       lib.all (e: lib.hasInfix "DeviceAllow=${e}\n" deskUnitText)
-        [ "/dev/ptmx rw" "/dev/tty rw" "char-tty rw" "char-pts rw" "char-input rw" ];
+        [
+          "/dev/ptmx rw"
+          "/dev/tty rw"
+          "char-tty rw"
+          "char-pts rw"
+          "char-input rw"
+        ];
 
     "REAL SYSTEM: the rendered seated unit's DeviceAllow includes the permitted device's card node" =
       lib.hasInfix "DeviceAllow=/dev/dri/by-path/pci-0000:03:00.0-card rw\n" deskUnitText;
@@ -969,4 +1247,9 @@ let
       lib.hasInfix "XDG_CURRENT_DESKTOP=scroll\n" remoteUnitText;
   };
 in
-report "launcher" (lightweightResults // realNixosSystemResults // lightweightSystemManagerResults // realSystemManagerResults)
+report "launcher" (
+  lightweightResults
+  // realNixosSystemResults
+  // lightweightSystemManagerResults
+  // realSystemManagerResults
+)

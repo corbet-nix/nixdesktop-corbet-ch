@@ -6,15 +6,22 @@
 let
   cfg = config.nixdesktop.swaylock;
 
-  renderLine = key: value:
-    if value == null then key else "${key}=${toString value}";
+  renderLine = key: value: if value == null then key else "${key}=${toString value}";
 in
 {
   options.nixdesktop.swaylock = {
     enable = lib.mkEnableOption "declarative swaylock config (~/.config/swaylock/config)";
 
     settings = lib.mkOption {
-      type = lib.types.attrsOf (lib.types.nullOr (lib.types.oneOf [ lib.types.str lib.types.int lib.types.bool ]));
+      type = lib.types.attrsOf (
+        lib.types.nullOr (
+          lib.types.oneOf [
+            lib.types.str
+            lib.types.int
+            lib.types.bool
+          ]
+        )
+      );
       default = { };
       example = {
         indicator = null;

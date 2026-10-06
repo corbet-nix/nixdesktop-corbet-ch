@@ -23,23 +23,29 @@
 # reason to keep the reasoning in the CONSUMER's Nix file, where it sits next to the value it
 # explains and where `nix` is the thing reading it. A generated config.toml is an artefact; do not
 # hand-edit it and do not put knowledge in it.
-{ lib, pkgs, config, ... }:
+{
+  lib,
+  pkgs,
+  config,
+  ...
+}:
 let
   cfg = config.nixdesktop.ironbar;
 
   tomlFormat = pkgs.formats.toml { };
   jsonFormat = pkgs.formats.json { };
 
-  scriptFiles = lib.mapAttrs'
-    (name: content: lib.nameValuePair "ironbar/scripts/${name}" {
+  scriptFiles = lib.mapAttrs' (
+    name: content:
+    lib.nameValuePair "ironbar/scripts/${name}" {
       text = content;
       executable = true;
-    })
-    cfg.scripts;
+    }
+  ) cfg.scripts;
 
-  assetFiles = lib.mapAttrs'
-    (name: content: lib.nameValuePair "ironbar/${name}" { text = content; })
-    cfg.assets;
+  assetFiles = lib.mapAttrs' (
+    name: content: lib.nameValuePair "ironbar/${name}" { text = content; }
+  ) cfg.assets;
 in
 {
   options.nixdesktop.ironbar = {
@@ -90,7 +96,9 @@ in
     scripts = lib.mkOption {
       type = lib.types.attrsOf lib.types.lines;
       default = { };
-      example = { "weather.sh" = "#!/usr/bin/env bash\n..."; };
+      example = {
+        "weather.sh" = "#!/usr/bin/env bash\n...";
+      };
       description = ''
         Helper scripts, written EXECUTABLE to ~/.config/ironbar/scripts/<name>. These are what a
         `custom` module's dynamic strings (`{{interval:command}}`) and a module's `on_click_*`
@@ -101,7 +109,9 @@ in
     assets = lib.mkOption {
       type = lib.types.attrsOf lib.types.lines;
       default = { };
-      example = { "sys_graph.lua" = "function draw(cr) ... end"; };
+      example = {
+        "sys_graph.lua" = "function draw(cr) ... end";
+      };
       description = ''
         Companion files written NON-executable to ~/.config/ironbar/<name>. Separate from `scripts`
         because these are read by ironbar itself rather than exec'd by it — the `cairo` module's

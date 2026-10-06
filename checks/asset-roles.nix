@@ -36,42 +36,71 @@
 # derivations behind it. `iconThemes` in particular resolves free-form strings through
 # `pkgs.${name}`, so forcing is the entire point — an unresolvable name must be an error rather
 # than a silently absent theme.
-{ pkgs, nixpkgs, system, lib ? pkgs.lib }:
+{
+  pkgs,
+  nixpkgs,
+  system,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
   inherit (support) report;
 
-  configFor = settings: (nixpkgs.lib.nixosSystem {
-    inherit system;
-    modules = [
-      ../profiles/desktop.nix
-      ../modules/nixos-backend.nix
-      {
-        nixdesktop.nixosBackend.enable = true;
-        system.stateVersion = "24.11";
-        boot.isContainer = true;
-      }
-      settings
-    ];
-  }).config;
+  configFor =
+    settings:
+    (nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        ../profiles/desktop.nix
+        ../modules/nixos-backend.nix
+        {
+          nixdesktop.nixosBackend.enable = true;
+          system.stateVersion = "24.11";
+          boot.isContainer = true;
+        }
+        settings
+      ];
+    }).config;
 
   # `compositor` has no default and is mandatory the moment the profile is enabled. It is session
   # metadata only; a compositor integration owns the runtime package.
-  desktopOn = compositor: extra:
-    { nixdesktop.desktop = { enable = true; inherit compositor; } // extra; };
+  desktopOn = compositor: extra: {
+    nixdesktop.desktop = {
+      enable = true;
+      inherit compositor;
+    }
+    // extra;
+  };
   desktop = desktopOn "niri";
 
-  typing = configFor (desktop { syntheticTyping = true; });
-  automating = configFor (desktop { inputAutomation = true; });
-  themed = configFor (desktop { iconThemes = [ "papirus-icon-theme" ]; });
+  typing = configFor (desktop {
+    syntheticTyping = true;
+  });
+  automating = configFor (desktop {
+    inputAutomation = true;
+  });
+  themed = configFor (desktop {
+    iconThemes = [ "papirus-icon-theme" ];
+  });
   # cosmic-wallpapers is a real top-level nixpkgs attribute and an image set and nothing else — the
   # positive case has to be a name THIS platform carries, which the one an Arch/CachyOS host really
   # sets deliberately is not (see the negative case below).
-  wallpapered = configFor (desktop { wallpapers = [ "cosmic-wallpapers" ]; });
-  brightened = configFor (desktop { brightness = "brightnessctl"; });
-  osdOnly = configFor (desktop { osd = "swayosd"; });
+  wallpapered = configFor (desktop {
+    wallpapers = [ "cosmic-wallpapers" ];
+  });
+  brightened = configFor (desktop {
+    brightness = "brightnessctl";
+  });
+  osdOnly = configFor (desktop {
+    osd = "swayosd";
+  });
   unfilled = configFor (desktop { });
-  disabled = configFor { nixdesktop.desktop = { enable = false; compositor = "niri"; }; };
+  disabled = configFor {
+    nixdesktop.desktop = {
+      enable = false;
+      compositor = "niri";
+    };
+  };
 
   # `pname`, not `name`: the version suffix is exactly the kind of detail that makes a prefix match
   # quietly stop matching after a bump.
@@ -85,15 +114,26 @@ let
   # error anywhere, and a host whose declared wallpapers are silently absent gets a picker pointed
   # at an empty directory. `evalThrows` over a stub is enough HERE (unlike every assertion below it)
   # because what is under test is the throw itself, not what a successful resolution produces.
-  assetEval = settings: support.evalThrows [
-    { options.environment.systemPackages = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; }; }
-    ../profiles/desktop.nix
-    ../modules/nixos-backend.nix
-    {
-      nixdesktop.nixosBackend.enable = true;
-      nixdesktop.desktop = { enable = true; compositor = "niri"; } // settings;
-    }
-  ];
+  assetEval =
+    settings:
+    support.evalThrows [
+      {
+        options.environment.systemPackages = lib.mkOption {
+          type = lib.types.listOf lib.types.anything;
+          default = [ ];
+        };
+      }
+      ../profiles/desktop.nix
+      ../modules/nixos-backend.nix
+      {
+        nixdesktop.nixosBackend.enable = true;
+        nixdesktop.desktop = {
+          enable = true;
+          compositor = "niri";
+        }
+        // settings;
+      }
+    ];
 
   themeEval = names: assetEval { iconThemes = names; };
 
@@ -120,12 +160,10 @@ let
 
   results = {
     "the selected compositor is metadata, never a platform package role" =
-      !(unfilled.nixdesktop.want ? compositor)
-      && !(has "niri" unfilled);
+      !(unfilled.nixdesktop.want ? compositor) && !(has "niri" unfilled);
 
     # ── syntheticTyping ───────────────────────────────────────────────────────────────────────
-    "syntheticTyping installs the Wayland typing client" =
-      has "wtype" typing;
+    "syntheticTyping installs the Wayland typing client" = has "wtype" typing;
 
     # THE ROLE BOUNDARY, and the reason this capability is not another entry in `input`'s enum.
     # The two are about keys and are otherwise unrelated: one is a compositor client injecting
@@ -137,14 +175,16 @@ let
 
     # ...and the converse: filling `input` must not install a keystroke injector.
     "the input role does not install a typing client either" =
-      !(has "wtype" (configFor (desktop { input = "keyd"; })));
+      !(has "wtype" (
+        configFor (desktop {
+          input = "keyd";
+        })
+      ));
 
-    "an unfilled syntheticTyping installs no keystroke injector" =
-      !(has "wtype" unfilled);
+    "an unfilled syntheticTyping installs no keystroke injector" = !(has "wtype" unfilled);
 
     # ── inputAutomation ───────────────────────────────────────────────────────────────────────
-    "inputAutomation installs the uinput automation tool" =
-      has "ydotool" automating;
+    "inputAutomation installs the uinput automation tool" = has "ydotool" automating;
 
     # THE ROLE THIS ONE MUST NOT BECOME. `programs.ydotool.enable` is the option that would make
     # the tool actually work on NixOS, and turning it on also runs `ydotoold` — a standing process
@@ -158,21 +198,16 @@ let
     # drag in the remapping daemon below the compositor, nor the protocol-level typing client that
     # covers a strict subset of what it does.
     "...and pulls in neither the input substrate nor the typing client" =
-      !automating.services.keyd.enable
-      && !(has "keyd" automating)
-      && !(has "wtype" automating);
+      !automating.services.keyd.enable && !(has "keyd" automating) && !(has "wtype" automating);
 
     # ...and the converse, which is what stops the two from silently merging into one role: asking
     # for text-into-the-focused-window must not install a uinput writer.
-    "syntheticTyping does not install the uinput automation tool either" =
-      !(has "ydotool" typing);
+    "syntheticTyping does not install the uinput automation tool either" = !(has "ydotool" typing);
 
-    "an unfilled inputAutomation installs no automation tool" =
-      !(has "ydotool" unfilled);
+    "an unfilled inputAutomation installs no automation tool" = !(has "ydotool" unfilled);
 
     # ── iconThemes ────────────────────────────────────────────────────────────────────────────
-    "iconThemes installs the named theme package" =
-      has "papirus-icon-theme" themed;
+    "iconThemes installs the named theme package" = has "papirus-icon-theme" themed;
 
     # INSTALLING IS NOT SELECTING: the option must not write a theme NAME anywhere. Nothing in this
     # backend sets `gtk-icon-theme-name` or its Qt/cursor counterparts, and a regression that
@@ -183,8 +218,7 @@ let
 
     # The empty default is what every existing consumer evaluates. A regression that installed a
     # default theme would put an opinionated asset on every desktop in the family.
-    "an empty iconThemes installs no theme at all" =
-      !(has "papirus-icon-theme" unfilled);
+    "an empty iconThemes installs no theme at all" = !(has "papirus-icon-theme" unfilled);
 
     "an unresolvable theme name fails the evaluation rather than resolving to nothing" =
       unresolvableTheme;
@@ -193,8 +227,7 @@ let
       nestedAttrTheme;
 
     # ── wallpapers ────────────────────────────────────────────────────────────────────────────
-    "wallpapers installs the named image set" =
-      has "cosmic-wallpapers" wallpapered;
+    "wallpapers installs the named image set" = has "cosmic-wallpapers" wallpapered;
 
     # IMAGES, NOT A DAEMON — the line this role exists to draw, asserted rather than only written
     # down. Painting an image onto an output takes a layer-shell client (`swaybg` and its kin) that
@@ -205,26 +238,21 @@ let
       !(has "swaybg" wallpapered);
 
     # The empty default is what every existing consumer evaluates, same as `iconThemes` above.
-    "an empty wallpapers list installs no images" =
-      !(has "cosmic-wallpapers" unfilled);
+    "an empty wallpapers list installs no images" = !(has "cosmic-wallpapers" unfilled);
 
-    "a wallpaper set that exists only on another distribution fails the evaluation" =
-      foreignWallpapers;
+    "a wallpaper set that exists only on another distribution fails the evaluation" = foreignWallpapers;
 
     # ── brightness ────────────────────────────────────────────────────────────────────────────
-    "brightness = brightnessctl installs the backlight setter" =
-      has "brightnessctl" brightened;
+    "brightness = brightnessctl installs the backlight setter" = has "brightnessctl" brightened;
 
     # THE SILENT FAILURE THE ROLE EXISTS FOR: an OSD is not a brightness tool, it spawns one. A
     # session with swayosd and no brightness role has working volume keys and dead brightness keys
     # and logs nothing about it. (On NixOS swayosd's own derivation wraps brightnessctl onto ITS OWN
     # PATH, so the OSD's own adjustment still works — which is exactly why "the bar moved" proves
     # nothing about the session's PATH, and why this assertion is about the package list.)
-    "an osd on its own installs no brightness setter" =
-      !(has "brightnessctl" osdOnly);
+    "an osd on its own installs no brightness setter" = !(has "brightnessctl" osdOnly);
 
-    "an unfilled brightness role installs no setter" =
-      !(has "brightnessctl" unfilled);
+    "an unfilled brightness role installs no setter" = !(has "brightnessctl" unfilled);
 
     # THE OPTION THIS ROLE MUST NOT GROW, the mirror image of `inputAutomation`'s assertion above.
     # nixpkgs REMOVED `hardware.brightnessctl` — the module that installed this package's udev

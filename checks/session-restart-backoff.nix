@@ -25,7 +25,10 @@
 #      unlimited further attempts instead of parking in `systemctl --user --failed`.
 #   4. Both escape hatches still work: `null` omits a directive (restoring systemd's own default),
 #      and `startLimitIntervalSec = 0` renders a real `0` rather than being swallowed as "empty".
-{ pkgs, lib ? pkgs.lib }:
+{
+  pkgs,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
   inherit (support) report;
@@ -40,22 +43,44 @@ let
         type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
         default = { };
       };
-      home.packages = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      home.file = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
-      assertions = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      warnings = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
-      systemd.user = lib.mkOption { type = lib.types.anything; default = { }; };
+      home.packages = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      home.file = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      assertions = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      warnings = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
+      systemd.user = lib.mkOption {
+        type = lib.types.anything;
+        default = { };
+      };
     };
   };
 
-  evalWith = settings: (lib.evalModules {
-    modules = [
-      stubs
-      ../home/session.nix
-      { nixdesktop.session = { enable = true; } // settings; }
-    ];
-    specialArgs = { inherit pkgs; };
-  }).config;
+  evalWith =
+    settings:
+    (lib.evalModules {
+      modules = [
+        stubs
+        ../home/session.nix
+        {
+          nixdesktop.session = {
+            enable = true;
+          }
+          // settings;
+        }
+      ];
+      specialArgs = { inherit pkgs; };
+    }).config;
 
   unitsFor = settings: (evalWith settings).systemd.user.services;
 
@@ -71,36 +96,58 @@ let
     notifications.enable = true;
     osd.enable = true;
     clipboardHistory.enable = true;
-    polkitAgent = { enable = true; command = "/fake/polkit-agent"; };
-    idleAndLock = { enable = true; lockAfterSeconds = 300; };
-    keyring = { enable = true; gnomeKeyring.enable = true; };
+    polkitAgent = {
+      enable = true;
+      command = "/fake/polkit-agent";
+    };
+    idleAndLock = {
+      enable = true;
+      lockAfterSeconds = 300;
+    };
+    keyring = {
+      enable = true;
+      gnomeKeyring.enable = true;
+    };
     readinessBridge = {
       enable = true;
       serviceName = "ciri";
       socketEnvironment = "CIRI_SOCKET";
     };
-    services.custom = { command = "fake-component"; };
+    services.custom = {
+      command = "fake-component";
+    };
   };
 
   # `restart = "no"` on this one: the backoff must render for it too. RestartSec is inert under
   # `Restart=no` (systemd ignores it) but the start limit is NOT -- it rate-limits manual and
   # dependency-driven starts just the same -- so gating either one on `restart` would produce a
   # unit whose rendered text differs for no behavioural reason. See toSystemdUnit's own comment.
-  neverRestarts = (unitsFor { services.gate = { command = "fake-gate"; restart = "no"; }; }).gate;
+  neverRestarts =
+    (unitsFor {
+      services.gate = {
+        command = "fake-gate";
+        restart = "no";
+      };
+    }).gate;
 
   # Both escape hatches, on the generic mechanism.
-  omitted = (unitsFor {
-    services.plain = {
-      command = "fake";
-      restartSec = null;
-      startLimitBurst = null;
-      startLimitIntervalSec = null;
-    };
-  }).plain;
+  omitted =
+    (unitsFor {
+      services.plain = {
+        command = "fake";
+        restartSec = null;
+        startLimitBurst = null;
+        startLimitIntervalSec = null;
+      };
+    }).plain;
 
-  retryForever = (unitsFor {
-    services.forever = { command = "fake"; startLimitIntervalSec = 0; };
-  }).forever;
+  retryForever =
+    (unitsFor {
+      services.forever = {
+        command = "fake";
+        startLimitIntervalSec = 0;
+      };
+    }).forever;
 
   bar = wholeDesktop.bar;
   readinessBridge = wholeDesktop.ciri;
@@ -112,13 +159,12 @@ let
   burst = bar.Unit.StartLimitBurst;
   interval = bar.Unit.StartLimitIntervalSec;
 
-  hasBackoff = u:
-    u.Service ? RestartSec && u.Unit ? StartLimitBurst && u.Unit ? StartLimitIntervalSec;
+  hasBackoff =
+    u: u.Service ? RestartSec && u.Unit ? StartLimitBurst && u.Unit ? StartLimitIntervalSec;
 
   results = {
     # ── THE DIRECTIVES RENDER, IN THE SECTIONS SYSTEMD DOCUMENTS THEM IN ──────────────────────
-    "bar renders RestartSec in [Service]" =
-      bar.Service.RestartSec == 2;
+    "bar renders RestartSec in [Service]" = bar.Service.RestartSec == 2;
     "bar renders StartLimitBurst in [Unit], where man 5 systemd.unit documents it" =
       bar.Unit.StartLimitBurst == 10;
     "bar renders StartLimitIntervalSec in [Unit], not the [Service] compat spelling" =
@@ -129,11 +175,20 @@ let
       !(bar.Unit ? RestartSec);
 
     # ── EVERY COMPONENT GETS IT, WITH NO CALL SITE OPTING IN ──────────────────────────────────
-    "every rendered component of a whole desktop carries the full backoff" =
-      lib.all hasBackoff (lib.attrValues wholeDesktop);
+    "every rendered component of a whole desktop carries the full backoff" = lib.all hasBackoff (
+      lib.attrValues wholeDesktop
+    );
     "...including the components that were dead on the measured session" =
       lib.all (n: wholeDesktop ? ${n})
-        [ "bar" "notifications" "osd" "idle" "polkit-agent" "cliphist-text" "cliphist-image" ];
+        [
+          "bar"
+          "notifications"
+          "osd"
+          "idle"
+          "polkit-agent"
+          "cliphist-text"
+          "cliphist-image"
+        ];
     "the generic readiness bridge uses the integration-supplied service and socket names" =
       lib.hasInfix "$CIRI_SOCKET" readinessBridge.Service.ExecStart
       && readinessBridge.Service.Type == "notify"

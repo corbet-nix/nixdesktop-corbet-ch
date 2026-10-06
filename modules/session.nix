@@ -100,7 +100,10 @@ let
   inventoryProbe = probeFact {
     inherit config;
     namespace = "nixhost";
-    path = [ "resources" "gpu" ];
+    path = [
+      "resources"
+      "gpu"
+    ];
     fallback = { };
   };
 
@@ -108,13 +111,15 @@ let
   # a real path -- and a desktop session can perfectly well belong to a nested one. Names are
   # host-scoped at every depth (nixhost's own conflict check flattens the whole tree for exactly
   # this reason), so flattening by name here reads the same object nixhost's arithmetic does.
-  flattenEnvironments = envs:
-    lib.foldl'
-      (acc: name:
-        let env = envs.${name}; in
-        acc // { ${name} = env; } // flattenEnvironments (env.environments or { }))
-      { }
-      (lib.attrNames envs);
+  flattenEnvironments =
+    envs:
+    lib.foldl' (
+      acc: name:
+      let
+        env = envs.${name};
+      in
+      acc // { ${name} = env; } // flattenEnvironments (env.environments or { })
+    ) { } (lib.attrNames envs);
 
   allEnvironments = flattenEnvironments environmentsProbe.value;
 
@@ -123,8 +128,11 @@ let
   # changes which card becomes primary.
   inventory = lib.attrNames inventoryProbe.value;
 
-  claimsOf = envName:
-    let env = allEnvironments.${envName} or null; in
+  claimsOf =
+    envName:
+    let
+      env = allEnvironments.${envName} or null;
+    in
     if env == null then { } else env.resources.gpu;
 
   # ORDERING IS PART OF THE CONTRACT, because wlroots takes the FIRST device in WLR_DRM_DEVICES
@@ -136,19 +144,25 @@ let
   #
   # On this estate that resolves primary to `[ "ast" ]`: `gpu.ast.access = "exclusive"` is the BMC
   # framebuffer it drives, `gpu.amd.access = "none"` keeps the RX 6800 out entirely.
-  permittedFor = envName:
-    if envName == null then [ ] else
-    let
-      claims = claimsOf envName;
-      withAccess = a: lib.filter (n: claims.${n}.access == a) (lib.attrNames claims);
-    in
-    withAccess "exclusive" ++ withAccess "shared";
+  permittedFor =
+    envName:
+    if envName == null then
+      [ ]
+    else
+      let
+        claims = claimsOf envName;
+        withAccess = a: lib.filter (n: claims.${n}.access == a) (lib.attrNames claims);
+      in
+      withAccess "exclusive" ++ withAccess "shared";
 
   # THE COMPLEMENT, over the full inventory -- see the header. A device in the inventory that this
   # environment does not permit must be named explicitly, because niri has no way to be told what
   # to use, only what to ignore.
-  deniedFor = envName:
-    let permitted = permittedFor envName; in
+  deniedFor =
+    envName:
+    let
+      permitted = permittedFor envName;
+    in
     lib.filter (n: !(lib.elem n permitted)) inventory;
 
   sessionModule = { config, name, ... }: {
@@ -200,7 +214,10 @@ let
       };
 
       delivery = mkOption {
-        type = types.enum [ "seated" "headless" ];
+        type = types.enum [
+          "seated"
+          "headless"
+        ];
         example = "seated";
         description = ''
           How this session reaches a human. Required, with no default, because the two classes
@@ -365,22 +382,24 @@ let
       };
 
       virtualOutputs = mkOption {
-        type = types.listOf (types.submodule {
-          options = {
-            width = mkOption {
-              type = types.ints.positive;
-              example = 1920;
-              description = "Pixel width of this virtual output.";
+        type = types.listOf (
+          types.submodule {
+            options = {
+              width = mkOption {
+                type = types.ints.positive;
+                example = 1920;
+                description = "Pixel width of this virtual output.";
+              };
+              height = mkOption {
+                type = types.ints.positive;
+                example = 1080;
+                description = "Pixel height of this virtual output.";
+              };
             };
-            height = mkOption {
-              type = types.ints.positive;
-              example = 1080;
-              description = "Pixel height of this virtual output.";
-            };
-          };
-        });
+          }
+        );
         default = [ ];
-        example = lib.literalExpression ''[ { width = 1920; height = 1080; } ]'';
+        example = lib.literalExpression "[ { width = 1920; height = 1080; } ]";
         description = ''
           Outputs this session needs that NO PHYSICAL PANEL BACKS -- how many, and at what
           resolution. This is invariant 1b of the workstation-story design doc made concrete: an
@@ -415,7 +434,11 @@ let
       };
 
       renderer = mkOption {
-        type = types.enum [ "auto" "hardware" "software" ];
+        type = types.enum [
+          "auto"
+          "hardware"
+          "software"
+        ];
         default = "auto";
         description = ''
           Compositor-neutral renderer intent. `"auto"` leaves selection to the compositor,
@@ -454,7 +477,9 @@ let
       extraEnvironment = mkOption {
         type = types.attrsOf types.str;
         default = { };
-        example = { XCURSOR_SIZE = "24"; };
+        example = {
+          XCURSOR_SIZE = "24";
+        };
         description = ''
           Extra environment variables for this session's own unit. Escape hatch for things this
           module has no opinion about. NOT the place for device restriction: `WLR_DRM_DEVICES` and
@@ -543,9 +568,15 @@ let
       deniedDevices = deniedFor config.environment;
       seatdVtBound = config.vt != null;
       requiredGroups =
-        if config.delivery == "seated" && config.vt == null
-        then [ "input" "render" "seat" "video" ]
-        else [ ];
+        if config.delivery == "seated" && config.vt == null then
+          [
+            "input"
+            "render"
+            "seat"
+            "video"
+          ]
+        else
+          [ ];
     };
   };
 
@@ -553,8 +584,9 @@ let
   seatedSessions = lib.filterAttrs (_: s: s.delivery == "seated") enabledSessions;
 
   # One entry per seat that more than one enabled seated session claims.
-  contestedSeats = lib.filterAttrs (_: names: lib.length names > 1)
-    (lib.groupBy (n: seatedSessions.${n}.seat) (lib.attrNames seatedSessions));
+  contestedSeats = lib.filterAttrs (_: names: lib.length names > 1) (
+    lib.groupBy (n: seatedSessions.${n}.seat) (lib.attrNames seatedSessions)
+  );
 
   # The output layouts moved to the sibling repo nixdisplay, so this is a cross-namespace read of
   # `nixdisplay.layouts` -- through lib.probeFact, never a bare `config.nixdisplay ? layouts` (which
@@ -562,7 +594,12 @@ let
   # checks) and never an `imports` of nixdisplay. probeFact reports state "absent" when nixdisplay
   # is not composed here (silent, legitimate) and warns only when it IS composed but the `layouts`
   # leaf moved or was renamed -- see nixhost's lib/facts.nix for the defect class.
-  layoutsProbe = probeFact { inherit config; namespace = "nixdisplay"; path = [ "layouts" ]; fallback = { }; };
+  layoutsProbe = probeFact {
+    inherit config;
+    namespace = "nixdisplay";
+    path = [ "layouts" ];
+    fallback = { };
+  };
   declaredLayouts = layoutsProbe.value;
   layoutsComposed = layoutsProbe.state != "absent";
 in
@@ -602,114 +639,117 @@ in
 
   config.assertions =
     # ── HEADLESS => SOFTWARE ──────────────────────────────────────────────────────────────────
-    lib.mapAttrsToList
-      (name: s: {
-        assertion = s.renderer == "software";
-        message = ''
-          nixdesktop.sessions.${name} is headless but sets `renderer = "${s.renderer}"`. Headless
-          does not mean "no GPU touched": wlroots' headless BACKEND opens no DRM device, but the
-          auto-selected RENDERER still calls `open_drm_render_node()` and scans the entire system
-          for one -- so on a host whose only render node belongs to a card this session is
-          forbidden to touch, that is exactly the card it opens. `renderer = "software"` is the
-          only neutral intent that requires a zero-GPU renderer.
-        '';
-      })
-      (lib.filterAttrs (_: s: s.delivery == "headless") enabledSessions)
+    lib.mapAttrsToList (name: s: {
+      assertion = s.renderer == "software";
+      message = ''
+        nixdesktop.sessions.${name} is headless but sets `renderer = "${s.renderer}"`. Headless
+        does not mean "no GPU touched": wlroots' headless BACKEND opens no DRM device, but the
+        auto-selected RENDERER still calls `open_drm_render_node()` and scans the entire system
+        for one -- so on a host whose only render node belongs to a card this session is
+        forbidden to touch, that is exactly the card it opens. `renderer = "software"` is the
+        only neutral intent that requires a zero-GPU renderer.
+      '';
+    }) (lib.filterAttrs (_: s: s.delivery == "headless") enabledSessions)
 
     # ── HEADLESS NEVER DECLARES A VT ──────────────────────────────────────────────────────────
     # A headless session has no seat at all (see `delivery`'s own doc), and a VT belongs to a
     # seat -- so a VT number on a headless session does not describe a smaller version of the
     # seated case, it names hardware this session will never touch. Silently ignoring the field
     # would hide exactly that mistake rather than name it.
-    ++ lib.mapAttrsToList
-      (name: s: {
-        assertion = false;
-        message = ''
-          nixdesktop.sessions.${name} is headless but declares `vt = ${toString s.vt}`. A headless
-          session has no seat at all (see `delivery`'s own doc), and a VT belongs to a seat -- there
-          is nothing here for this number to mean. Drop `vt`, or give this session `delivery =
-          "seated"` if it is meant to own a real seat.
-        '';
-      })
-      (lib.filterAttrs (_: s: s.delivery == "headless" && s.vt != null) enabledSessions)
+    ++ lib.mapAttrsToList (name: s: {
+      assertion = false;
+      message = ''
+        nixdesktop.sessions.${name} is headless but declares `vt = ${toString s.vt}`. A headless
+        session has no seat at all (see `delivery`'s own doc), and a VT belongs to a seat -- there
+        is nothing here for this number to mean. Drop `vt`, or give this session `delivery =
+        "seated"` if it is meant to own a real seat.
+      '';
+    }) (lib.filterAttrs (_: s: s.delivery == "headless" && s.vt != null) enabledSessions)
 
     # ── SEATED => AT LEAST ONE PERMITTED DEVICE ───────────────────────────────────────────────
     # A seated session is a DRM master on a real card. With nothing permitted there is nothing to
     # master, and the failure at runtime is an opaque backend-start error rather than anything
     # naming the missing claim.
-    ++ lib.mapAttrsToList
-      (name: s: {
-        assertion = s.permittedDevices != [ ];
-        message = ''
-          nixdesktop.sessions.${name} is seated but permits no device.
-          ${if s.environment == null
-            then "It names no `environment`, so there is no device claim to read at all."
-            else if !(allEnvironments ? ${s.environment})
-            then ''nixhost declares no environment named "${s.environment}"${
-              if allEnvironments == { }
-              then " -- in fact it declares none at all here, which usually means nixhost (or nixgpu, which supplies its inventory) is not composed on this host"
-              else ". Declared: " + lib.concatStringsSep ", " (lib.attrNames allEnvironments)}.''
-            else ''every GPU in nixhost.environments."${s.environment}".resources.gpu is `access = "none"`.''}
-          A seated session takes DRM master on a real device; permitting none leaves it nothing to
-          master. Declare the claim where it belongs -- `nixhost.environments.<env>.resources.gpu.
-          <device>.access` -- not here; this module deliberately owns no device list.
-        '';
-      })
-      (lib.filterAttrs (_: s: s.delivery == "seated") enabledSessions)
+    ++ lib.mapAttrsToList (name: s: {
+      assertion = s.permittedDevices != [ ];
+      message = ''
+        nixdesktop.sessions.${name} is seated but permits no device.
+        ${
+          if s.environment == null then
+            "It names no `environment`, so there is no device claim to read at all."
+          else if !(allEnvironments ? ${s.environment}) then
+            ''nixhost declares no environment named "${s.environment}"${
+              if allEnvironments == { } then
+                " -- in fact it declares none at all here, which usually means nixhost (or nixgpu, which supplies its inventory) is not composed on this host"
+              else
+                ". Declared: " + lib.concatStringsSep ", " (lib.attrNames allEnvironments)
+            }.''
+          else
+            ''every GPU in nixhost.environments."${s.environment}".resources.gpu is `access = "none"`.''
+        }
+        A seated session takes DRM master on a real device; permitting none leaves it nothing to
+        master. Declare the claim where it belongs -- `nixhost.environments.<env>.resources.gpu.
+        <device>.access` -- not here; this module deliberately owns no device list.
+      '';
+    }) (lib.filterAttrs (_: s: s.delivery == "seated") enabledSessions)
 
     # ── AT MOST ONE ENABLED SEATED SESSION PER SEAT ───────────────────────────────────────────
     # Not a misconfiguration to discover at runtime. See the header: three independent mechanisms
     # each refuse the second one, and none of them produces a message that names a config file.
-    ++ lib.mapAttrsToList
-      (seat: names: {
-        assertion = false;
-        message = ''
-          nixdesktop.sessions: ${toString (lib.length names)} enabled seated sessions claim seat
-          "${seat}": ${lib.concatStringsSep ", " names}. A seat carries exactly ONE active
-          graphical session, enforced independently three times -- `drm_setmaster_ioctl` returns
-          -EBUSY when a master already exists, seatd's `seat_open_client()` has an unconditional
-          busy check, and logind gives a Seat exactly one ActiveSession. The second session does
-          not get a black screen; it fails at device-open with an error naming none of this.
-          Concurrency comes from separate SEATS, never separate VTs (a VT is how one seat
-          time-multiplexes its single client) -- and a second seat needs its own GPU, because DRM
-          master is per-device. Give one of these `delivery = "headless"`, or a seat of its own
-          with a device of its own.
-        '';
-      })
-      contestedSeats
+    ++ lib.mapAttrsToList (seat: names: {
+      assertion = false;
+      message = ''
+        nixdesktop.sessions: ${toString (lib.length names)} enabled seated sessions claim seat
+        "${seat}": ${lib.concatStringsSep ", " names}. A seat carries exactly ONE active
+        graphical session, enforced independently three times -- `drm_setmaster_ioctl` returns
+        -EBUSY when a master already exists, seatd's `seat_open_client()` has an unconditional
+        busy check, and logind gives a Seat exactly one ActiveSession. The second session does
+        not get a black screen; it fails at device-open with an error naming none of this.
+        Concurrency comes from separate SEATS, never separate VTs (a VT is how one seat
+        time-multiplexes its single client) -- and a second seat needs its own GPU, because DRM
+        master is per-device. Give one of these `delivery = "headless"`, or a seat of its own
+        with a device of its own.
+      '';
+    }) contestedSeats
 
     # ── A USER NAME THAT IS NOT A NAME ────────────────────────────────────────────────────────
-    ++ lib.mapAttrsToList
-      (name: _: {
-        assertion = false;
-        message = ''
-          nixdesktop.sessions.${name}.user is empty. That is not "unset" -- it is a name that
-          resolves to nothing while looking configured. Name a POSIX user; the consumer resolves
-          it through `nixiam.posix.identities.<name>.uid` and never writes a raw uid anywhere.
-        '';
-      })
-      (lib.filterAttrs (_: s: s.user == "") enabledSessions)
+    ++ lib.mapAttrsToList (name: _: {
+      assertion = false;
+      message = ''
+        nixdesktop.sessions.${name}.user is empty. That is not "unset" -- it is a name that
+        resolves to nothing while looking configured. Name a POSIX user; the consumer resolves
+        it through `nixiam.posix.identities.<name>.uid` and never writes a raw uid anywhere.
+      '';
+    }) (lib.filterAttrs (_: s: s.user == "") enabledSessions)
 
     # ── A LAYOUT THAT DOES NOT EXIST ──────────────────────────────────────────────────────────
     # Only meaningful when nixdisplay's layouts table is composed at all; a host that leaves output
     # arrangement to the compositor composes no nixdisplay and names none.
-    ++ lib.optionals layoutsComposed (lib.mapAttrsToList
-      (name: s: {
+    ++ lib.optionals layoutsComposed (
+      lib.mapAttrsToList (name: s: {
         assertion = false;
         message = ''
           nixdesktop.sessions.${name}.layout names "${s.layout}", which `nixdisplay.layouts` does
           not declare. Declared layouts:
-          ${if declaredLayouts == { } then "  (none)" else lib.concatMapStringsSep "\n" (n: "            - ${n}") (lib.attrNames declaredLayouts)}
+          ${
+            if declaredLayouts == { } then
+              "  (none)"
+            else
+              lib.concatMapStringsSep "\n" (n: "            - ${n}") (lib.attrNames declaredLayouts)
+          }
         '';
-      })
-      (lib.filterAttrs (_: s: s.layout != null && !(declaredLayouts ? ${s.layout})) enabledSessions));
+      }) (lib.filterAttrs (_: s: s.layout != null && !(declaredLayouts ? ${s.layout})) enabledSessions)
+    );
 
   config.warnings =
     # The probes' own report: nixhost IS composed here, but one of the two leaves this module
     # reads moved, was renamed, or was rejected by its own type. Silent in either direction
     # without this -- and the denied-list direction is the dangerous one, because an empty
     # complement reads exactly like "nothing to deny".
-    (collectProbes [ environmentsProbe inventoryProbe ]).warnings
+    (collectProbes [
+      environmentsProbe
+      inventoryProbe
+    ]).warnings
 
     # The layouts probe's own report: nixdisplay IS composed here, but its `layouts` leaf moved or
     # was renamed. Silent without this -- a future rename of `nixdisplay.layouts` would empty
@@ -721,33 +761,39 @@ in
     # assertion, and only when the table is non-empty: an empty table legitimately means nixhost
     # is not composed on this host, while a populated table missing this one name is a typo or a
     # rename. The seated case is a hard failure anyway, via the permitted-devices assertion above.
-    ++ lib.optionals (allEnvironments != { }) (lib.mapAttrsToList
-      (name: s: ''
-        nixdesktop.sessions.${name} names environment "${s.environment}", which nixhost does not
-        declare on this host (declared: ${lib.concatStringsSep ", " (lib.attrNames allEnvironments)}).
-        Its permittedDevices is therefore empty and every device in the inventory lands in
-        deniedDevices.
-      '')
-      (lib.filterAttrs
-        (_: s: s.environment != null && !(allEnvironments ? ${s.environment}))
-        enabledSessions))
+    ++ lib.optionals (allEnvironments != { }) (
+      lib.mapAttrsToList
+        (name: s: ''
+          nixdesktop.sessions.${name} names environment "${s.environment}", which nixhost does not
+          declare on this host (declared: ${lib.concatStringsSep ", " (lib.attrNames allEnvironments)}).
+          Its permittedDevices is therefore empty and every device in the inventory lands in
+          deniedDevices.
+        '')
+        (
+          lib.filterAttrs (
+            _: s: s.environment != null && !(allEnvironments ? ${s.environment})
+          ) enabledSessions
+        )
+    )
 
     # A claim naming a device the inventory does not contain. Deliberately NOT an assertion:
     # nixhost itself leaves "must a claim name a declared device" as an open question at the
     # owner, and this repo has no business answering it more strictly than the module that owns
     # the table. But it is worth saying, because such a device is permitted while being invisible
     # to the complement -- so the two lists disagree about how many devices exist.
-    ++ lib.optionals (inventory != [ ]) (lib.concatLists (lib.mapAttrsToList
-      (name: s:
-        map
-          (d: ''
+    ++ lib.optionals (inventory != [ ]) (
+      lib.concatLists (
+        lib.mapAttrsToList (
+          name: s:
+          map (d: ''
             nixdesktop.sessions.${name} permits the device "${d}", which nixhost.resources.gpu does
             not list (it has: ${lib.concatStringsSep ", " inventory}). The claim comes from
             nixhost.environments."${toString s.environment}".resources.gpu; the inventory comes from
             nixgpu.stableDevicePaths.devices. One of the two is misspelled, or the inventory is
             incomplete -- and an incomplete inventory is what lets an undeclared device leak past
             niri's ignore list.
-          '')
-          (lib.filter (d: !(lib.elem d inventory)) s.permittedDevices))
-      enabledSessions));
+          '') (lib.filter (d: !(lib.elem d inventory)) s.permittedDevices)
+        ) enabledSessions
+      )
+    );
 }

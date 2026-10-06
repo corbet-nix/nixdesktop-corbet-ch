@@ -26,7 +26,10 @@
 # reasonable in isolation. This repo's own `keyring.oo7.credential.bootstrap` was built exactly
 # that way and shipped the cycle in its DEFAULT configuration — the fixture below is that config,
 # and it must come out clean.
-{ pkgs, lib ? pkgs.lib }:
+{
+  pkgs,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
   inherit (support) report;
@@ -39,22 +42,44 @@ let
         type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
         default = { };
       };
-      home.packages = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      home.file = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
-      assertions = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      warnings = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
-      systemd.user = lib.mkOption { type = lib.types.anything; default = { }; };
+      home.packages = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      home.file = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      assertions = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      warnings = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
+      systemd.user = lib.mkOption {
+        type = lib.types.anything;
+        default = { };
+      };
     };
   };
 
-  evalWith = settings: (lib.evalModules {
-    modules = [
-      stubs
-      ../home/session.nix
-      { nixdesktop.session = { enable = true; } // settings; }
-    ];
-    specialArgs = { inherit pkgs; };
-  }).config;
+  evalWith =
+    settings:
+    (lib.evalModules {
+      modules = [
+        stubs
+        ../home/session.nix
+        {
+          nixdesktop.session = {
+            enable = true;
+          }
+          // settings;
+        }
+      ];
+      specialArgs = { inherit pkgs; };
+    }).config;
 
   fired = settings: support.firedMessages (evalWith settings);
   cycles = settings: support.matching "ordering cycle through" (fired settings);
@@ -63,7 +88,11 @@ let
   # The plain session: every component on the class defaults (`after` AND `wantedBy` both
   # graphical-session.target), nothing ordered before a sibling. This is the shape the whole file
   # is built on and it must stay silent — a guard that fires here would be unusable.
-  plain = { bar.enable = true; notifications.enable = true; osd.enable = true; };
+  plain = {
+    bar.enable = true;
+    notifications.enable = true;
+    osd.enable = true;
+  };
 
   # This repo's own bootstrap component, on nothing but its documented options. It is `before` the
   # daemon, `wantedBy` the daemon's target, and the daemon is `wantedBy` that target too — every
@@ -103,12 +132,10 @@ let
 
   results = {
     # ── the guard stays quiet on everything legitimate ────────────────────────────────────────
-    "an ordinary session of sibling-independent components trips nothing" =
-      cycles plain == [ ];
+    "an ordinary session of sibling-independent components trips nothing" = cycles plain == [ ];
     "no OTHER assertion fires on that session either -- the fixture is a clean config" =
       fired plain == [ ];
-    "the keyring bootstrap's own default configuration is cycle-free" =
-      cycles keyringBootstrap == [ ];
+    "the keyring bootstrap's own default configuration is cycle-free" = cycles keyringBootstrap == [ ];
 
     # ── ...because of the one thing that was actually changed ─────────────────────────────────
     "the bootstrap is ordered before the daemon, which is its whole reason to exist" =
@@ -123,14 +150,18 @@ let
     "putting the target back into `after` is a build failure, not a silent deletion" =
       lib.length (cycles reintroducedViaAfter) == 1;
     "the message names the target, the victim, and the sibling that waits" =
-      let m = lib.head (cycles reintroducedViaAfter); in
+      let
+        m = lib.head (cycles reintroducedViaAfter);
+      in
       lib.hasInfix "graphical-session.target" m
       && lib.hasInfix "oo7-keyring-bootstrap" m
       && lib.hasInfix "keyring" m;
     "the same loop declared from the sibling's `after` is caught too" =
       lib.length (cycles reintroducedViaSiblingAfter) == 1;
     "...and that one names the sibling as the waiter, not as the victim" =
-      let m = lib.head (cycles reintroducedViaSiblingAfter); in
+      let
+        m = lib.head (cycles reintroducedViaSiblingAfter);
+      in
       lib.hasInfix "nixdesktop.session.services.helper:" m && lib.hasInfix "bar" m;
   };
 in

@@ -22,32 +22,52 @@
 # reason exactly: what is under test is what nixpkgs' OWN module does downstream of the boolean
 # this backend sets, and a stub declaring `services.keyd` as `attrsOf anything` would accept the
 # write and prove nothing about its effect.
-{ pkgs, nixpkgs, system, lib ? pkgs.lib }:
+{
+  pkgs,
+  nixpkgs,
+  system,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
   inherit (support) report;
 
-  configFor = settings: (nixpkgs.lib.nixosSystem {
-    inherit system;
-    modules = [
-      ../profiles/desktop.nix
-      ../modules/nixos-backend.nix
-      {
-        nixdesktop.nixosBackend.enable = true;
-        system.stateVersion = "24.11";
-        boot.isContainer = true;
-      }
-      settings
-    ];
-  }).config;
+  configFor =
+    settings:
+    (nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        ../profiles/desktop.nix
+        ../modules/nixos-backend.nix
+        {
+          nixdesktop.nixosBackend.enable = true;
+          system.stateVersion = "24.11";
+          boot.isContainer = true;
+        }
+        settings
+      ];
+    }).config;
 
   # `compositor` has no default (see profiles/desktop.nix) and is mandatory the moment the profile
   # is enabled, so every enabled fixture carries it. Which compositor is irrelevant here.
-  desktop = extra: { nixdesktop.desktop = { enable = true; compositor = "niri"; } // extra; };
+  desktop = extra: {
+    nixdesktop.desktop = {
+      enable = true;
+      compositor = "niri";
+    }
+    // extra;
+  };
 
-  keyd = configFor (desktop { input = "keyd"; });
+  keyd = configFor (desktop {
+    input = "keyd";
+  });
   unfilled = configFor (desktop { });
-  disabled = configFor { nixdesktop.desktop = { enable = false; compositor = "niri"; }; };
+  disabled = configFor {
+    nixdesktop.desktop = {
+      enable = false;
+      compositor = "niri";
+    };
+  };
 
   packageNames = cfg: map (p: p.name or "") cfg.environment.systemPackages;
   hasNamed = prefix: cfg: lib.any (n: lib.hasPrefix prefix n) (packageNames cfg);
@@ -57,8 +77,7 @@ let
     "input = keyd sets services.keyd.enable, the only thing that defines the daemon at all" =
       keyd.services.keyd.enable;
 
-    "...which is what actually renders the systemd unit" =
-      keyd.systemd.services ? keyd;
+    "...which is what actually renders the systemd unit" = keyd.systemd.services ? keyd;
 
     # The package half is not redundant with the option half: `services.keyd` deliberately does
     # not put keyd in the system profile, so without the table entry the client binaries
@@ -70,18 +89,15 @@ let
     #
     # `input` defaults to null, so this is the state every existing consumer evaluates today. A
     # regression here would silently start a keyboard-remapping daemon on every desktop.
-    "an unfilled input role leaves services.keyd.enable off" =
-      !unfilled.services.keyd.enable;
+    "an unfilled input role leaves services.keyd.enable off" = !unfilled.services.keyd.enable;
 
-    "...and installs no remapper package either" =
-      !(hasNamed "keyd-" unfilled);
+    "...and installs no remapper package either" = !(hasNamed "keyd-" unfilled);
 
     # ── THE PROFILE OFF ENTIRELY ──────────────────────────────────────────────────────────────
     #
     # `nixdesktop.want` is `{}` here, and the backend must emit nothing — the same contract
     # checks/file-manager.nix pins for the four options it already writes.
-    "a disabled profile writes no services.keyd.enable" =
-      !disabled.services.keyd.enable;
+    "a disabled profile writes no services.keyd.enable" = !disabled.services.keyd.enable;
   };
 in
 report "input-substrate" results

@@ -31,47 +31,77 @@
 # fixture that would also survive a real `nixos-rebuild`), not because anything read below needs
 # them — nothing here forces `config.system.build.toplevel`, so an unrelated upstream assertion
 # can never turn this check red by surprise.
-{ pkgs, nixpkgs, system, lib ? pkgs.lib }:
+{
+  pkgs,
+  nixpkgs,
+  system,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
   inherit (support) report;
 
   roles = import ../lib/nixos-roles.nix { inherit lib pkgs; };
 
-  configFor = settings: (nixpkgs.lib.nixosSystem {
-    inherit system;
-    modules = [
-      ../profiles/desktop.nix
-      ../modules/nixos-backend.nix
-      {
-        nixdesktop.nixosBackend.enable = true;
-        system.stateVersion = "24.11";
-        boot.isContainer = true;
-      }
-      settings
-    ];
-  }).config;
+  configFor =
+    settings:
+    (nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        ../profiles/desktop.nix
+        ../modules/nixos-backend.nix
+        {
+          nixdesktop.nixosBackend.enable = true;
+          system.stateVersion = "24.11";
+          boot.isContainer = true;
+        }
+        settings
+      ];
+    }).config;
 
   # `compositor` has no default (see profiles/desktop.nix) and is mandatory the moment the profile
   # is enabled, so every enabled fixture carries it. Which compositor is irrelevant to this check.
-  desktop = extra: { nixdesktop.desktop = { enable = true; compositor = "niri"; } // extra; };
+  desktop = extra: {
+    nixdesktop.desktop = {
+      enable = true;
+      compositor = "niri";
+    }
+    // extra;
+  };
 
   # ── FIXTURES ─────────────────────────────────────────────────────────────────────────────────
-  full = configFor (desktop { fileManager = "thunar"; fileManagerExtras = true; theming = true; });
-  plain = configFor (desktop { fileManager = "thunar"; });
-  backends = configFor (desktop { fileManager = "thunar"; gvfsBackends = true; });
-  nautilus = configFor (desktop { fileManager = "nautilus"; });
-  noFileManager = configFor (desktop { fileManager = null; });
+  full = configFor (desktop {
+    fileManager = "thunar";
+    fileManagerExtras = true;
+    theming = true;
+  });
+  plain = configFor (desktop {
+    fileManager = "thunar";
+  });
+  backends = configFor (desktop {
+    fileManager = "thunar";
+    gvfsBackends = true;
+  });
+  nautilus = configFor (desktop {
+    fileManager = "nautilus";
+  });
+  noFileManager = configFor (desktop {
+    fileManager = null;
+  });
 
   # The profile off entirely: `nixdesktop.want` is `{}`, and the backend must emit NOTHING — the
   # contract modules/nixos-backend.nix has promised since it only had `environment.systemPackages`
   # to emit, now that it also writes four real options that would otherwise fire unconditionally.
   # `compositor` is still defined, since a consumer's config would still be carrying it.
-  disabled = configFor { nixdesktop.desktop = { enable = false; compositor = "niri"; }; };
+  disabled = configFor {
+    nixdesktop.desktop = {
+      enable = false;
+      compositor = "niri";
+    };
+  };
 
   packageNames = cfg: map (p: p.name or "") cfg.environment.systemPackages;
-  countNamed = prefix: cfg:
-    lib.length (lib.filter (n: lib.hasPrefix prefix n) (packageNames cfg));
+  countNamed = prefix: cfg: lib.length (lib.filter (n: lib.hasPrefix prefix n) (packageNames cfg));
   hasNamed = prefix: cfg: countNamed prefix cfg > 0;
 
   outPaths = drvs: map (d: d.outPath) drvs;
@@ -84,8 +114,7 @@ let
     "...which brings programs.xfconf.enable with it, without which Thunar persists no settings" =
       full.programs.xfconf.enable;
 
-    "a selected file manager sets services.gvfs.enable" =
-      full.services.gvfs.enable;
+    "a selected file manager sets services.gvfs.enable" = full.services.gvfs.enable;
 
     # Membership in the colon-split search path, not equality against the whole of it: NixOS' own
     # `environment.sessionVariables` merges its `listOf str` definitions down to a single joined
@@ -101,8 +130,7 @@ let
     # instead of this assertion failing under its own name.
     "...which is the only thing that sets GIO_EXTRA_MODULES, and it names the enabled gvfs itself" =
       lib.elem "${full.services.gvfs.package}/lib/gio/modules"
-        (lib.splitString ":"
-          (toString (full.environment.sessionVariables.GIO_EXTRA_MODULES or "")));
+        (lib.splitString ":" (toString (full.environment.sessionVariables.GIO_EXTRA_MODULES or "")));
 
     "...and the mount floor rides along: without fuse + udisks2 not even a USB stick appears" =
       full.programs.fuse.enable && full.services.udisks2.enable;
@@ -122,8 +150,7 @@ let
       && !(hasNamed "thunar-media-tags-plugin" full)
       && !(hasNamed "thunar-vcs-plugin" full);
 
-    "without fileManagerExtras there are no plugins at all" =
-      plain.programs.thunar.plugins == [ ];
+    "without fileManagerExtras there are no plugins at all" = plain.programs.thunar.plugins == [ ];
 
     "...so nixpkgs hands back the unwrapped thunar, and no wrapper is built for nothing" =
       countNamed "thunar-with-plugins" plain == 0;
@@ -134,8 +161,7 @@ let
     # `gvfs.override { gnomeSupport = true; }`, a different store path with the IDENTICAL
     # `gvfs-<version>` name, so a stray `pkgs.gvfs` in the package list puts two same-named builds
     # in the profile — one wins arbitrarily while GIO_EXTRA_MODULES keeps pointing at the other.
-    "exactly one gvfs build in the system profile" =
-      countNamed "gvfs-" full == 1;
+    "exactly one gvfs build in the system profile" = countNamed "gvfs-" full == 1;
 
     "no second, unwrapped thunar alongside the wrapper" =
       lib.length (lib.filter (n: n == pkgs.thunar-unwrapped.name) (packageNames full)) == 0;
@@ -168,8 +194,7 @@ let
     "gvfsBackends changes not one package on NixOS -- the backends are already in the one gvfs" =
       packageNames backends == packageNames plain;
 
-    "...and does not accidentally gate gvfs itself" =
-      backends.services.gvfs.enable;
+    "...and does not accidentally gate gvfs itself" = backends.services.gvfs.enable;
 
     # ── theming ───────────────────────────────────────────────────────────────────────────────
     "theming installs the GTK settings writer and the GTK3 theme" =
@@ -178,10 +203,10 @@ let
     # Identity, not merely presence: `pkgs.qt6ct` still EXISTS as a top-level attribute but is a
     # throwing alias, so this proves the table names the real `qt6Packages.qt6ct`.
     "...and the Qt platform theme is the real qt6Packages.qt6ct, not the throwing top-level alias" =
-      lib.any (p: p.outPath == pkgs.qt6Packages.qt6ct.outPath) full.environment.systemPackages;
+      lib.any (p: p.outPath == pkgs.qt6Packages.qt6ct.outPath)
+        full.environment.systemPackages;
 
-    "theming off installs none of it" =
-      !(hasNamed "nwg-look" plain) && !(hasNamed "adw-gtk3" plain);
+    "theming off installs none of it" = !(hasNamed "nwg-look" plain) && !(hasNamed "adw-gtk3" plain);
 
     # A package a nothing points at configures nothing -- see modules/nixos-backend.nix's own
     # comment on this line. Qt only loads the platform theme QT_QPA_PLATFORMTHEME names.
@@ -204,8 +229,7 @@ let
       !(hasNamed "engrampa" plain);
 
     # ── THE WHOLE THING IS A NO-OP WITH THE PROFILE DISABLED ──────────────────────────────────
-    "a disabled profile publishes an empty want" =
-      disabled.nixdesktop.want == { };
+    "a disabled profile publishes an empty want" = disabled.nixdesktop.want == { };
 
     "...so none of the five real options this backend writes are turned on" =
       !disabled.programs.thunar.enable

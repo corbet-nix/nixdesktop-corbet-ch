@@ -66,7 +66,10 @@ let
         # Documentation-range addresses (RFC 5737 / RFC 3849), never a real network. An example in
         # a public module is read as a template, so a working private range here would publish one
         # operator's topology and invite a reader to copy it into their own unrelated one.
-        example = [ "192.0.2.10" "2001:db8::10" ];
+        example = [
+          "192.0.2.10"
+          "2001:db8::10"
+        ];
         description = ''
           Where this desktop can be reached, most-preferred first, for the purpose of forwarding a
           window to or from it. Consumed by a remoting module to build its peer set.
@@ -135,7 +138,9 @@ in
         matters, and does so silently rather than failing. Give each machine its own colour, and
         prefer one far from the others in hue rather than merely different in hex.
 
-        Declared: ${lib.concatStringsSep ", " (lib.mapAttrsToList (n: d: "${n}=${d.accent}") config.nixdesktop.desktops)}
+        Declared: ${
+          lib.concatStringsSep ", " (lib.mapAttrsToList (n: d: "${n}=${d.accent}") config.nixdesktop.desktops)
+        }
       '';
     }
   ];

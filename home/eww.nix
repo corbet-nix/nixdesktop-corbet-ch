@@ -9,12 +9,13 @@
 let
   cfg = config.nixdesktop.eww;
 
-  scriptFiles = lib.mapAttrs'
-    (name: content: lib.nameValuePair "eww/scripts/${name}" {
+  scriptFiles = lib.mapAttrs' (
+    name: content:
+    lib.nameValuePair "eww/scripts/${name}" {
       text = content;
       executable = true;
-    })
-    cfg.scripts;
+    }
+  ) cfg.scripts;
 in
 {
   options.nixdesktop.eww = {
@@ -35,7 +36,9 @@ in
     scripts = lib.mkOption {
       type = lib.types.attrsOf lib.types.lines;
       default = { };
-      example = { "getvol.sh" = "#!/usr/bin/env bash\n..."; };
+      example = {
+        "getvol.sh" = "#!/usr/bin/env bash\n...";
+      };
       description = ''
         Helper scripts written executable to ~/.config/eww/scripts/<name>, referenced from
         yuck via deflisten/defpoll/onclick/onscroll etc.
@@ -47,6 +50,7 @@ in
     xdg.configFile = {
       "eww/eww.yuck".text = cfg.yuck;
       "eww/eww.scss".text = cfg.scss;
-    } // scriptFiles;
+    }
+    // scriptFiles;
   };
 }

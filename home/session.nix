@@ -146,7 +146,12 @@
 # Nothing here installs a desktop component: component commands remain strings supplied by the
 # consumer (or a platform backend). Private glue may close over portable command-line tools from
 # `pkgs` so its runtime dependencies never depend on a foreign user manager's PATH.
-{ lib, config, pkgs, ... }:
+{
+  lib,
+  config,
+  pkgs,
+  ...
+}:
 let
   cfg = config.nixdesktop.session;
   readinessSocketVariable = "$" + cfg.readinessBridge.socketEnvironment;
@@ -175,13 +180,14 @@ let
   lockBin = cfg.idleAndLock.lockCommand;
 
   assembledIdleCommand =
-    if cfg.idleAndLock.lockAfterSeconds == null
-    then null
+    if cfg.idleAndLock.lockAfterSeconds == null then
+      null
     else
       "swayidle -w"
       + " timeout ${toString cfg.idleAndLock.lockAfterSeconds} '${lockBin} -f'"
-      + lib.optionalString (cfg.idleAndLock.suspendAfterSeconds != null)
-        " timeout ${toString cfg.idleAndLock.suspendAfterSeconds} 'systemctl suspend'"
+      + lib.optionalString (
+        cfg.idleAndLock.suspendAfterSeconds != null
+      ) " timeout ${toString cfg.idleAndLock.suspendAfterSeconds} 'systemctl suspend'"
       + " before-sleep '${lockBin} -f'"
       + " lock '${lockBin} -f'"
       # -USR1 tells swaylock to re-show its indicator; the pkill target is the locker's process
@@ -189,9 +195,7 @@ let
       + " unlock 'pkill -USR1 ${lockBin}'";
 
   effectiveIdleCommand =
-    if cfg.idleAndLock.command != null
-    then cfg.idleAndLock.command
-    else assembledIdleCommand;
+    if cfg.idleAndLock.command != null then cfg.idleAndLock.command else assembledIdleCommand;
 
   # A lock-at-start unit is a SESSION gate, not a long-running owner of the locker process. Keep a
   # systemd oneshot latch active for the graphical session lifetime: the first start either finds
@@ -252,64 +256,65 @@ let
       fi
 
       ${
-        if cfg.idleAndLock.lockAtStartCommandMode == "foreground"
-        then ''
-          ${lockerName} -f &
-          launcher_pid=$!
+        if cfg.idleAndLock.lockAtStartCommandMode == "foreground" then
+          ''
+            ${lockerName} -f &
+            launcher_pid=$!
 
-          # A foreground command has no completion handshake. Require two consecutive sightings of
-          # the configured executable on this display, rejecting exec-then-immediate-failure.
-          attempt=0
-          while [ "$attempt" -lt 100 ]; do
-            if locker_is_running; then
-              ${sleep} 0.05
+            # A foreground command has no completion handshake. Require two consecutive sightings of
+            # the configured executable on this display, rejecting exec-then-immediate-failure.
+            attempt=0
+            while [ "$attempt" -lt 100 ]; do
               if locker_is_running; then
-                exit 0
+                ${sleep} 0.05
+                if locker_is_running; then
+                  exit 0
+                fi
               fi
-            fi
-            attempt=$((attempt + 1))
-            ${sleep} 0.05
-          done
+              attempt=$((attempt + 1))
+              ${sleep} 0.05
+            done
 
-          echo "nixdesktop: foreground locker ${lockerName} did not stay running on $WAYLAND_DISPLAY" >&2
-          if kill -0 "$launcher_pid" 2>/dev/null; then
-            kill "$launcher_pid" 2>/dev/null || true
-          fi
-          wait "$launcher_pid" 2>/dev/null || true
-          exit 1
-        ''
-        else ''
-          ${lockerName} -f &
-          launcher_pid=$!
-
-          # The configured command promises that this launcher exits zero only after its child has
-          # acquired the session lock. Wait for that exact handshake; observing either the parent
-          # or child is not readiness. Bound a broken implementation so it cannot leave the user
-          # manager in `starting` forever.
-          attempt=0
-          while kill -0 "$launcher_pid" 2>/dev/null; do
-            if [ "$attempt" -ge 100 ]; then
-              echo "nixdesktop: daemonizing locker ${lockerName} did not complete its readiness handshake on $WAYLAND_DISPLAY" >&2
+            echo "nixdesktop: foreground locker ${lockerName} did not stay running on $WAYLAND_DISPLAY" >&2
+            if kill -0 "$launcher_pid" 2>/dev/null; then
               kill "$launcher_pid" 2>/dev/null || true
-              wait "$launcher_pid" 2>/dev/null || true
+            fi
+            wait "$launcher_pid" 2>/dev/null || true
+            exit 1
+          ''
+        else
+          ''
+            ${lockerName} -f &
+            launcher_pid=$!
+
+            # The configured command promises that this launcher exits zero only after its child has
+            # acquired the session lock. Wait for that exact handshake; observing either the parent
+            # or child is not readiness. Bound a broken implementation so it cannot leave the user
+            # manager in `starting` forever.
+            attempt=0
+            while kill -0 "$launcher_pid" 2>/dev/null; do
+              if [ "$attempt" -ge 100 ]; then
+                echo "nixdesktop: daemonizing locker ${lockerName} did not complete its readiness handshake on $WAYLAND_DISPLAY" >&2
+                kill "$launcher_pid" 2>/dev/null || true
+                wait "$launcher_pid" 2>/dev/null || true
+                exit 1
+              fi
+              attempt=$((attempt + 1))
+              ${sleep} 0.05
+            done
+
+            launcher_status=0
+            wait "$launcher_pid" || launcher_status=$?
+            if [ "$launcher_status" -ne 0 ]; then
+              echo "nixdesktop: daemonizing locker ${lockerName} failed its readiness handshake on $WAYLAND_DISPLAY (status=$launcher_status)" >&2
               exit 1
             fi
-            attempt=$((attempt + 1))
-            ${sleep} 0.05
-          done
-
-          launcher_status=0
-          wait "$launcher_pid" || launcher_status=$?
-          if [ "$launcher_status" -ne 0 ]; then
-            echo "nixdesktop: daemonizing locker ${lockerName} failed its readiness handshake on $WAYLAND_DISPLAY (status=$launcher_status)" >&2
-            exit 1
-          fi
-          if ! locker_is_running; then
-            echo "nixdesktop: daemonizing locker ${lockerName} reported readiness without a surviving child on $WAYLAND_DISPLAY" >&2
-            exit 1
-          fi
-          exit 0
-        ''
+            if ! locker_is_running; then
+              echo "nixdesktop: daemonizing locker ${lockerName} reported readiness without a surviving child on $WAYLAND_DISPLAY" >&2
+              exit 1
+            fi
+            exit 0
+          ''
       }
     '';
 
@@ -422,14 +427,15 @@ let
   # it, is never forced when `renderDaemon` is false -- the same short-circuit discipline
   # `effectiveKeyringCommand`'s own guards elsewhere in this file already rely on.
   keyringProviderCommand =
-    if cfg.keyring.oo7.enable && cfg.keyring.oo7.renderDaemon then cfg.keyring.oo7.command
-    else if cfg.keyring.gnomeKeyring.enable then cfg.keyring.gnomeKeyring.command
-    else null;
+    if cfg.keyring.oo7.enable && cfg.keyring.oo7.renderDaemon then
+      cfg.keyring.oo7.command
+    else if cfg.keyring.gnomeKeyring.enable then
+      cfg.keyring.gnomeKeyring.command
+    else
+      null;
 
   effectiveKeyringCommand =
-    if cfg.keyring.command != null
-    then cfg.keyring.command
-    else keyringProviderCommand;
+    if cfg.keyring.command != null then cfg.keyring.command else keyringProviderCommand;
 
   # See the header block above for why these two differ per provider, verified against the real
   # packaged units rather than assumed identical. Falls through to gnome-keyring's own shape
@@ -446,10 +452,9 @@ let
   # (nested under a disabled `oo7.enable` it can still be defined but inert, since nothing reads it
   # unless `credential.enable` is also true), so re-checking the parent here would only duplicate
   # that guard, not add a new one.
-  keyringLoadCredentialEncrypted =
-    lib.optionalAttrs cfg.keyring.oo7.credential.enable {
-      ${cfg.keyring.oo7.credential.name} = cfg.keyring.oo7.credential.path;
-    };
+  keyringLoadCredentialEncrypted = lib.optionalAttrs cfg.keyring.oo7.credential.enable {
+    ${cfg.keyring.oo7.credential.name} = cfg.keyring.oo7.credential.path;
+  };
 
   # ── oo7 keyring BOOTSTRAP command, assembled HERE ─────────────────────────────────────────────
   # See `keyring.oo7.credential.bootstrap`'s own header comment (below, by its `enable`) for the
@@ -497,8 +502,7 @@ let
   # is a different dialect (its embedded-quote trick relies on shell concatenating adjacent quoted
   # and unquoted spans, a mechanism systemd's parser does not have) -- using it here would be
   # reaching for the wrong tool. This escapes only what systemd's own grammar treats specially.
-  escapeExecArg = s:
-    "'" + builtins.replaceStrings [ "\\" "'" ] [ "\\\\" "\\'" ] s + "'";
+  escapeExecArg = s: "'" + builtins.replaceStrings [ "\\" "'" ] [ "\\\\" "\\'" ] s + "'";
 
   # Whether a command needs `sh -c` is not only "does it have a pipe": swayidle's own argument
   # syntax needs multi-word lock commands grouped into one argument each (`lock 'swaylock -f'`),
@@ -538,10 +542,8 @@ let
   # binary on that identical environment) -- so nothing downstream of this one hop needs to
   # change, and the plain-argv (non-shell) path below is untouched for the same reason: it is a
   # values problem there (see `polkitAgent.command`'s own doc), not a mechanism one.
-  execStartFor = svc:
-    if svc.runShell
-    then ":/bin/sh -c ${escapeExecArg svc.command}"
-    else svc.command;
+  execStartFor =
+    svc: if svc.runShell then ":/bin/sh -c ${escapeExecArg svc.command}" else svc.command;
 
   toSystemdUnit = _name: svc: {
     Unit = {
@@ -593,8 +595,9 @@ let
       # renders no directive" treatment as `Environment=` immediately above -- see
       # `loadCredentialEncrypted`'s own option doc for the mechanism this populates, and the
       # keyring assembly's header comment for the one convenience that fills it in today.
-      LoadCredentialEncrypted =
-        lib.mapAttrsToList (id: path: "${id}:${path}") svc.loadCredentialEncrypted;
+      LoadCredentialEncrypted = lib.mapAttrsToList (
+        id: path: "${id}:${path}"
+      ) svc.loadCredentialEncrypted;
     }
     # Same "absent means no directive" treatment as `ConditionPathExists` above, for the
     # identical reason: `NotifyAccess=` (unlike a list field) has no natural "empty" rendering,
@@ -774,10 +777,13 @@ let
     # above already documents -- `config.assertions` below turns every INCOMPLETE combination
     # (bootstrap wanted but the credential or the provider it bootstraps is not) into a named
     # build failure rather than a silent no-op or a raw "not of type string" error.
-    //
-    (lib.optionalAttrs
-      (cfg.keyring.enable && cfg.keyring.oo7.enable && cfg.keyring.oo7.credential.enable
-      && cfg.keyring.oo7.credential.bootstrap.enable)
+    // (lib.optionalAttrs
+      (
+        cfg.keyring.enable
+        && cfg.keyring.oo7.enable
+        && cfg.keyring.oo7.credential.enable
+        && cfg.keyring.oo7.credential.bootstrap.enable
+      )
       {
         "oo7-keyring-bootstrap" = defaults {
           command = oo7BootstrapCommand;
@@ -833,7 +839,8 @@ let
           # same bytes, or the file this unit creates would not be the file the daemon can open.
           loadCredentialEncrypted = keyringLoadCredentialEncrypted;
         };
-      });
+      }
+    );
   # ── ORDERING CYCLES THROUGH A PULL-IN TARGET ──────────────────────────────────────────────────
   #
   # THE SHAPE, which systemd punishes silently. Every unit a target pulls in gets an IMPLICIT
@@ -875,26 +882,36 @@ let
 
   # Siblings ordered AFTER `name`, however that was expressed: this one's `before`, or theirs
   # `after`. Both directions describe the same edge and either is enough to close the loop.
-  cycleWaitersOn = name:
-    let svc = cycleServices.${name};
-    in lib.unique (
+  cycleWaitersOn =
+    name:
+    let
+      svc = cycleServices.${name};
+    in
+    lib.unique (
       (lib.filter (o: o != name && lib.elem (cycleUnitOf o) svc.before) (lib.attrNames cycleServices))
-      ++ (lib.attrNames (lib.filterAttrs
-        (o: other: o != name && lib.elem (cycleUnitOf name) other.after)
-        cycleServices))
+      ++ (lib.attrNames (
+        lib.filterAttrs (o: other: o != name && lib.elem (cycleUnitOf name) other.after) cycleServices
+      ))
     );
 
   # One entry per (target, component, sibling) loop that would actually be built.
-  cycleFindings = lib.flatten (lib.mapAttrsToList
-    (name: svc: lib.flatten (map
-      (target: map
-        (waiter: { inherit name target waiter; })
-        (lib.filter (w: lib.elem target cycleServices.${w}.wantedBy) (cycleWaitersOn name)))
-      # A target is only dangerous when this component is BOTH pulled in by it and ordered after
-      # it -- either alone is the ordinary, correct pattern the whole file is built on.
-      (lib.filter (t: lib.elem t svc.wantedBy) svc.after))
-    )
-    cycleServices);
+  cycleFindings = lib.flatten (
+    lib.mapAttrsToList (
+      name: svc:
+      lib.flatten (
+        map
+          (
+            target:
+            map (waiter: { inherit name target waiter; }) (
+              lib.filter (w: lib.elem target cycleServices.${w}.wantedBy) (cycleWaitersOn name)
+            )
+          )
+          # A target is only dangerous when this component is BOTH pulled in by it and ordered after
+          # it -- either alone is the ordinary, correct pattern the whole file is built on.
+          (lib.filter (t: lib.elem t svc.wantedBy) svc.after)
+      )
+    ) cycleServices
+  );
 
   cycleMessage = f: ''
     nixdesktop.session.services.${f.name}: ordering cycle through ${f.target}.
@@ -920,387 +937,420 @@ in
     enable = lib.mkEnableOption "session components as systemd user services, bound to the compositor's graphical-session.target (verified against niri's own shipped unit; see the header comment)";
 
     services = lib.mkOption {
-      type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
-        options = {
-          enable = lib.mkOption {
-            type = lib.types.bool;
-            default = true;
-            description = "Whether this declared component is actually emitted as a unit.";
-          };
+      type = lib.types.attrsOf (
+        lib.types.submodule (
+          { name, ... }: {
+            options = {
+              enable = lib.mkOption {
+                type = lib.types.bool;
+                default = true;
+                description = "Whether this declared component is actually emitted as a unit.";
+              };
 
-          command = lib.mkOption {
-            type = lib.types.str;
-            example = "waybar";
-            description = ''
-              What to run: either a bare argv line (space-separated, no shell features -- the
-              default, and the cheaper path since it skips a shell hop) or a full shell one-liner
-              when `runShell` is true.
-            '';
-          };
+              command = lib.mkOption {
+                type = lib.types.str;
+                example = "waybar";
+                description = ''
+                  What to run: either a bare argv line (space-separated, no shell features -- the
+                  default, and the cheaper path since it skips a shell hop) or a full shell one-liner
+                  when `runShell` is true.
+                '';
+              };
 
-          runShell = lib.mkOption {
-            type = lib.types.bool;
-            default = false;
-            description = ''
-              Whether `command` needs a shell to run -- pipes, redirection, `$VAR` expansion, or
-              (as with swayidle's own lock-command arguments) grouping a multi-word value into one
-              argument. False runs `command` as a plain argv line; true wraps it as `sh -c
-              '<command>'`.
-            '';
-          };
+              runShell = lib.mkOption {
+                type = lib.types.bool;
+                default = false;
+                description = ''
+                  Whether `command` needs a shell to run -- pipes, redirection, `$VAR` expansion, or
+                  (as with swayidle's own lock-command arguments) grouping a multi-word value into one
+                  argument. False runs `command` as a plain argv line; true wraps it as `sh -c
+                  '<command>'`.
+                '';
+              };
 
-          description = lib.mkOption {
-            type = lib.types.str;
-            default = "nixdesktop session component: ${name}";
-            description = "Unit description, shown by `systemctl --user status` and in the journal.";
-          };
+              description = lib.mkOption {
+                type = lib.types.str;
+                default = "nixdesktop session component: ${name}";
+                description = "Unit description, shown by `systemctl --user status` and in the journal.";
+              };
 
-          serviceType = lib.mkOption {
-            type = lib.types.enum [ "simple" "exec" "forking" "oneshot" "dbus" "notify" "notify-reload" "idle" ];
-            default = "simple";
-            description = ''
-              systemd's `Type=`. Almost every session component is a plain foreground process
-              (the default, "simple"); the exception is a double-forking traditional UNIX daemon
-              such as gnome-keyring-daemon, which needs "forking" so systemd tracks the real
-              backgrounded process instead of the short-lived launcher that forked it and exited.
-            '';
-          };
+              serviceType = lib.mkOption {
+                type = lib.types.enum [
+                  "simple"
+                  "exec"
+                  "forking"
+                  "oneshot"
+                  "dbus"
+                  "notify"
+                  "notify-reload"
+                  "idle"
+                ];
+                default = "simple";
+                description = ''
+                  systemd's `Type=`. Almost every session component is a plain foreground process
+                  (the default, "simple"); the exception is a double-forking traditional UNIX daemon
+                  such as gnome-keyring-daemon, which needs "forking" so systemd tracks the real
+                  backgrounded process instead of the short-lived launcher that forked it and exited.
+                '';
+              };
 
-          restart = lib.mkOption {
-            type = lib.types.enum [ "no" "on-success" "on-failure" "on-abnormal" "on-watchdog" "on-abort" "always" ];
-            default = "on-failure";
-            description = ''
-              systemd's `Restart=`. "on-failure" is the right default for the common case -- a bar
-              or notification daemon that crashes should come back, but one that is deliberately
-              stopped (a clean exit, e.g. as part of session teardown) should stay stopped rather
-              than fight it. A one-shot bootstrap step that should never loop (see the `keyring`
-              convenience below) overrides this to "no".
+              restart = lib.mkOption {
+                type = lib.types.enum [
+                  "no"
+                  "on-success"
+                  "on-failure"
+                  "on-abnormal"
+                  "on-watchdog"
+                  "on-abort"
+                  "always"
+                ];
+                default = "on-failure";
+                description = ''
+                  systemd's `Restart=`. "on-failure" is the right default for the common case -- a bar
+                  or notification daemon that crashes should come back, but one that is deliberately
+                  stopped (a clean exit, e.g. as part of session teardown) should stay stopped rather
+                  than fight it. A one-shot bootstrap step that should never loop (see the `keyring`
+                  convenience below) overrides this to "no".
 
-              A component whose binary is simply missing is deliberately NOT special-cased here:
-              this module does not check for the binary's existence before running it, because the
-              entire point of moving off spawn-at-startup is to make that failure visible. With
-              "on-failure" and the backoff configured by `restartSec`/`startLimitBurst`/
-              `startLimitIntervalSec` below, a missing binary fails loudly ten times over roughly
-              eighteen seconds and then parks in a `systemctl --user --failed`-visible failed state
-              -- instead of spawn-at-startup's own behaviour, which is nothing, forever, with no
-              diagnostic anywhere. Those three are what make that sentence true: under systemd's own
-              UNCONFIGURED start-limiting (five attempts in ten seconds, 100ms apart) the identical
-              wording would also be true of a component that merely started a second before its
-              compositor did, which is how a whole desktop's worth of healthy components once ended
-              the session dead -- see this file's header, "⚠ THE READINESS GUARANTEE IS
-              CONDITIONAL".
-            '';
-          };
+                  A component whose binary is simply missing is deliberately NOT special-cased here:
+                  this module does not check for the binary's existence before running it, because the
+                  entire point of moving off spawn-at-startup is to make that failure visible. With
+                  "on-failure" and the backoff configured by `restartSec`/`startLimitBurst`/
+                  `startLimitIntervalSec` below, a missing binary fails loudly ten times over roughly
+                  eighteen seconds and then parks in a `systemctl --user --failed`-visible failed state
+                  -- instead of spawn-at-startup's own behaviour, which is nothing, forever, with no
+                  diagnostic anywhere. Those three are what make that sentence true: under systemd's own
+                  UNCONFIGURED start-limiting (five attempts in ten seconds, 100ms apart) the identical
+                  wording would also be true of a component that merely started a second before its
+                  compositor did, which is how a whole desktop's worth of healthy components once ended
+                  the session dead -- see this file's header, "⚠ THE READINESS GUARANTEE IS
+                  CONDITIONAL".
+                '';
+              };
 
-          restartIfChanged = lib.mkOption {
-            type = lib.types.nullOr lib.types.bool;
-            default = null;
-            description = ''
-              Home Manager sd-switch's `X-RestartIfChanged=` policy. `null` omits it and keeps
-              sd-switch's default stop/start behavior; `false` preserves an active process when
-              the rendered unit changes.
-            '';
-          };
+              restartIfChanged = lib.mkOption {
+                type = lib.types.nullOr lib.types.bool;
+                default = null;
+                description = ''
+                  Home Manager sd-switch's `X-RestartIfChanged=` policy. `null` omits it and keeps
+                  sd-switch's default stop/start behavior; `false` preserves an active process when
+                  the rendered unit changes.
+                '';
+              };
 
-          restartSec = lib.mkOption {
-            type = lib.types.nullOr lib.types.ints.unsigned;
-            default = 2;
-            example = 5;
-            description = ''
-              systemd's `RestartSec=`, in seconds (a bare number is seconds, systemd's own default
-              unit for this directive). THE SPACING half of this class's restart backoff; the
-              BUDGET half is `startLimitBurst`/`startLimitIntervalSec` below. See this file's
-              header ("⚠ THE READINESS GUARANTEE IS CONDITIONAL") for the measured session this
-              exists to survive.
+              restartSec = lib.mkOption {
+                type = lib.types.nullOr lib.types.ints.unsigned;
+                default = 2;
+                example = 5;
+                description = ''
+                  systemd's `RestartSec=`, in seconds (a bare number is seconds, systemd's own default
+                  unit for this directive). THE SPACING half of this class's restart backoff; the
+                  BUDGET half is `startLimitBurst`/`startLimitIntervalSec` below. See this file's
+                  header ("⚠ THE READINESS GUARANTEE IS CONDITIONAL") for the measured session this
+                  exists to survive.
 
-              systemd's unconfigured default is 100ms, and that value is the whole mechanism behind
-              that failure rather than a detail of it: at 100ms a component exhausts five attempts
-              inside half a second, so a compositor arriving even ONE second late outlives the
-              component's entire restart budget and the component never runs again. Two seconds
-              spreads `startLimitBurst` attempts across roughly eighteen seconds instead, which is
-              what turns "the Wayland socket was not there yet" from permanent death into a few
-              journal lines followed by a working bar.
+                  systemd's unconfigured default is 100ms, and that value is the whole mechanism behind
+                  that failure rather than a detail of it: at 100ms a component exhausts five attempts
+                  inside half a second, so a compositor arriving even ONE second late outlives the
+                  component's entire restart budget and the component never runs again. Two seconds
+                  spreads `startLimitBurst` attempts across roughly eighteen seconds instead, which is
+                  what turns "the Wayland socket was not there yet" from permanent death into a few
+                  journal lines followed by a working bar.
 
-              Not raised further, because this is also how long a human waits staring at a gap in
-              the desktop when a component really did crash mid-session -- widening the retry BUDGET
-              is `startLimitBurst`'s job, not this option's. Two seconds is also exactly what
-              nixdesktop.launcher already uses for the compositor's own `RestartSec=`, so the whole
-              session retries on one rhythm rather than two. `null` omits the directive entirely and
-              restores systemd's own 100ms -- correct only for a component that genuinely should
-              hot-loop, which nothing in this file is.
-            '';
-          };
+                  Not raised further, because this is also how long a human waits staring at a gap in
+                  the desktop when a component really did crash mid-session -- widening the retry BUDGET
+                  is `startLimitBurst`'s job, not this option's. Two seconds is also exactly what
+                  nixdesktop.launcher already uses for the compositor's own `RestartSec=`, so the whole
+                  session retries on one rhythm rather than two. `null` omits the directive entirely and
+                  restores systemd's own 100ms -- correct only for a component that genuinely should
+                  hot-loop, which nothing in this file is.
+                '';
+              };
 
-          startLimitBurst = lib.mkOption {
-            type = lib.types.nullOr lib.types.ints.unsigned;
-            default = 10;
-            example = 5;
-            description = ''
-              systemd's `StartLimitBurst=` (a `[Unit]` directive -- see `startLimitIntervalSec`
-              below): how many starts are permitted inside one `startLimitIntervalSec` window
-              before systemd refuses to start the unit again and parks it `failed` with
-              `start-limit-hit`.
+              startLimitBurst = lib.mkOption {
+                type = lib.types.nullOr lib.types.ints.unsigned;
+                default = 10;
+                example = 5;
+                description = ''
+                  systemd's `StartLimitBurst=` (a `[Unit]` directive -- see `startLimitIntervalSec`
+                  below): how many starts are permitted inside one `startLimitIntervalSec` window
+                  before systemd refuses to start the unit again and parks it `failed` with
+                  `start-limit-hit`.
 
-              Ten, against systemd's own default of five, and the number that matters is not this
-              one but its product with `restartSec`: ten starts two seconds apart span roughly
-              eighteen seconds of wall clock, and that span is the ENTIRE tolerance a component has
-              for a compositor that is not accepting connections yet. Systemd's own defaults give
-              that same tolerance a value of half a second, which is less than the one-second gap
-              actually measured on a seated scroll session (see this file's header).
+                  Ten, against systemd's own default of five, and the number that matters is not this
+                  one but its product with `restartSec`: ten starts two seconds apart span roughly
+                  eighteen seconds of wall clock, and that span is the ENTIRE tolerance a component has
+                  for a compositor that is not accepting connections yet. Systemd's own defaults give
+                  that same tolerance a value of half a second, which is less than the one-second gap
+                  actually measured on a seated scroll session (see this file's header).
 
-              Deliberately finite, not `0`/unlimited: this is what still lets a genuinely broken
-              component (a missing binary, an unparseable config) reach a visible resting state in
-              `systemctl --user --failed` rather than exec-failing every two seconds for the rest of
-              the session -- the full argument is in the header, under "WHY NOT
-              `StartLimitIntervalSec=0`". `null` omits the directive and restores systemd's own
-              five.
-            '';
-          };
+                  Deliberately finite, not `0`/unlimited: this is what still lets a genuinely broken
+                  component (a missing binary, an unparseable config) reach a visible resting state in
+                  `systemctl --user --failed` rather than exec-failing every two seconds for the rest of
+                  the session -- the full argument is in the header, under "WHY NOT
+                  `StartLimitIntervalSec=0`". `null` omits the directive and restores systemd's own
+                  five.
+                '';
+              };
 
-          startLimitIntervalSec = lib.mkOption {
-            type = lib.types.nullOr lib.types.ints.unsigned;
-            default = 60;
-            example = 0;
-            description = ''
-              systemd's `StartLimitIntervalSec=`, in seconds -- the rolling window `startLimitBurst`
-              counts starts within. Rendered into the unit's `[Unit]` section, where `man 5
-              systemd.unit` documents both directives; systemd also still accepts them under
-              `[Service]` for backwards compatibility, which is exactly how they end up in the wrong
-              section by accident.
+              startLimitIntervalSec = lib.mkOption {
+                type = lib.types.nullOr lib.types.ints.unsigned;
+                default = 60;
+                example = 0;
+                description = ''
+                  systemd's `StartLimitIntervalSec=`, in seconds -- the rolling window `startLimitBurst`
+                  counts starts within. Rendered into the unit's `[Unit]` section, where `man 5
+                  systemd.unit` documents both directives; systemd also still accepts them under
+                  `[Service]` for backwards compatibility, which is exactly how they end up in the wrong
+                  section by accident.
 
-              Sixty seconds, against systemd's own ten. Wide enough that `startLimitBurst`
-              attempts spaced `restartSec` apart (about eighteen seconds at the defaults) finish
-              well inside one window -- which is what makes the BURST the thing that ends a
-              hopeless unit, deterministically, rather than a window that happens to expire first
-              and silently hands the unit an unlimited number of further attempts. It also catches a
-              thrash class systemd's own default misses entirely: a unit failing every three seconds
-              never fits five failures into a rolling ten-second window, so stock systemd
-              restart-loops it for the whole session with no failed state and no end, while ten
-              failures inside sixty seconds is a real thrash signature this parks.
+                  Sixty seconds, against systemd's own ten. Wide enough that `startLimitBurst`
+                  attempts spaced `restartSec` apart (about eighteen seconds at the defaults) finish
+                  well inside one window -- which is what makes the BURST the thing that ends a
+                  hopeless unit, deterministically, rather than a window that happens to expire first
+                  and silently hands the unit an unlimited number of further attempts. It also catches a
+                  thrash class systemd's own default misses entirely: a unit failing every three seconds
+                  never fits five failures into a rolling ten-second window, so stock systemd
+                  restart-loops it for the whole session with no failed state and no end, while ten
+                  failures inside sixty seconds is a real thrash signature this parks.
 
-              `0` disables start rate limiting altogether (systemd's own spelling for "retry
-              forever") -- available deliberately, and deliberately not the default: see the
-              header's "WHY NOT `StartLimitIntervalSec=0`" for why an unreachable failed state costs
-              this module more than the extra retries buy it. `null` omits the directive and
-              restores systemd's own ten seconds.
-            '';
-          };
+                  `0` disables start rate limiting altogether (systemd's own spelling for "retry
+                  forever") -- available deliberately, and deliberately not the default: see the
+                  header's "WHY NOT `StartLimitIntervalSec=0`" for why an unreachable failed state costs
+                  this module more than the extra retries buy it. `null` omits the directive and
+                  restores systemd's own ten seconds.
+                '';
+              };
 
-          notifyAccess = lib.mkOption {
-            type = lib.types.nullOr (lib.types.enum [ "main" "exec" "all" "none" ]);
-            default = null;
-            example = "all";
-            description = ''
-              systemd's `NotifyAccess=`. `null`, the default, omits the directive -- for
-              `serviceType = "notify"`/`"notify-reload"` that leaves systemd's own default of
-              `"main"` in effect, correct whenever the process that calls `sd_notify`/
-              `systemd-notify` IS this unit's own main PID (a plain binary `command`, `runShell =
-              false`).
+              notifyAccess = lib.mkOption {
+                type = lib.types.nullOr (
+                  lib.types.enum [
+                    "main"
+                    "exec"
+                    "all"
+                    "none"
+                  ]
+                );
+                default = null;
+                example = "all";
+                description = ''
+                  systemd's `NotifyAccess=`. `null`, the default, omits the directive -- for
+                  `serviceType = "notify"`/`"notify-reload"` that leaves systemd's own default of
+                  `"main"` in effect, correct whenever the process that calls `sd_notify`/
+                  `systemd-notify` IS this unit's own main PID (a plain binary `command`, `runShell =
+                  false`).
 
-              Set to `"all"` when `command` is shell-wrapped (`runShell = true`) and the shell
-              itself calls `systemd-notify`: that call runs as a CHILD of the shell (the shell is
-              MAINPID, not the notifier), so its READY=1 message arrives from a PID the default
-              `"main"` access silently ignores -- proved live (`systemd-run --user` scratch-unit
-              experiment, 2026-08-02): an otherwise identical unit, only `NotifyAccess=` changed,
-              and the `"main"`-access version timed out waiting for a notification that had, in
-              fact, already arrived a second earlier. `readinessBridge`, below, is the one
-              consumer today.
-            '';
-          };
+                  Set to `"all"` when `command` is shell-wrapped (`runShell = true`) and the shell
+                  itself calls `systemd-notify`: that call runs as a CHILD of the shell (the shell is
+                  MAINPID, not the notifier), so its READY=1 message arrives from a PID the default
+                  `"main"` access silently ignores -- proved live (`systemd-run --user` scratch-unit
+                  experiment, 2026-08-02): an otherwise identical unit, only `NotifyAccess=` changed,
+                  and the `"main"`-access version timed out waiting for a notification that had, in
+                  fact, already arrived a second earlier. `readinessBridge`, below, is the one
+                  consumer today.
+                '';
+              };
 
-          remainAfterExit = lib.mkOption {
-            type = lib.types.bool;
-            default = false;
-            description = ''
-              systemd's `RemainAfterExit=`. Only meaningful with `serviceType = "oneshot"`: keeps
-              the unit counted as active (for other units' `After=`/`PartOf=` purposes) after its
-              one-shot process exits, instead of immediately reverting to inactive.
-            '';
-          };
+              remainAfterExit = lib.mkOption {
+                type = lib.types.bool;
+                default = false;
+                description = ''
+                  systemd's `RemainAfterExit=`. Only meaningful with `serviceType = "oneshot"`: keeps
+                  the unit counted as active (for other units' `After=`/`PartOf=` purposes) after its
+                  one-shot process exits, instead of immediately reverting to inactive.
+                '';
+              };
 
-          conditionPathExists = lib.mkOption {
-            type = lib.types.nullOr lib.types.str;
-            default = null;
-            example = "!/home/alice/.local/share/keyrings/login.keyring";
-            description = ''
-              systemd's `ConditionPathExists=` (`Unit.ConditionPathExists` in the rendered unit).
-              `null`, the default, omits the directive entirely -- most components here have
-              nothing conditional about them and render exactly as before this option existed.
+              conditionPathExists = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                example = "!/home/alice/.local/share/keyrings/login.keyring";
+                description = ''
+                  systemd's `ConditionPathExists=` (`Unit.ConditionPathExists` in the rendered unit).
+                  `null`, the default, omits the directive entirely -- most components here have
+                  nothing conditional about them and render exactly as before this option existed.
 
-              Added for a real, generic need this repo already had no way to express: a one-shot
-              bootstrap step that must run AT MOST ONCE, ever, gated on some FILE it itself
-              creates not existing yet (the `keyring.oo7.credential.bootstrap` convenience below is
-              the first consumer). A leading `!` negates the condition, systemd's own documented
-              syntax (`man 5 systemd.unit`) -- so `"!<path>"` reads as "run only when `<path>` is
-              ABSENT", and a later start with the path present is marked "skipped" (not failed),
-              not merely "guarded by a shell-level `[ -e ... ]` check that still counts as a
-              successful run every time". This is the identical mechanism this module's own private
-              per-host NixOS-plane sibling (plain NixOS, no home-manager) already uses via its own
-              `unitConfig.ConditionPathExists` -- this option is the home-manager-module
-              equivalent, not a different idea.
-            '';
-          };
+                  Added for a real, generic need this repo already had no way to express: a one-shot
+                  bootstrap step that must run AT MOST ONCE, ever, gated on some FILE it itself
+                  creates not existing yet (the `keyring.oo7.credential.bootstrap` convenience below is
+                  the first consumer). A leading `!` negates the condition, systemd's own documented
+                  syntax (`man 5 systemd.unit`) -- so `"!<path>"` reads as "run only when `<path>` is
+                  ABSENT", and a later start with the path present is marked "skipped" (not failed),
+                  not merely "guarded by a shell-level `[ -e ... ]` check that still counts as a
+                  successful run every time". This is the identical mechanism this module's own private
+                  per-host NixOS-plane sibling (plain NixOS, no home-manager) already uses via its own
+                  `unitConfig.ConditionPathExists` -- this option is the home-manager-module
+                  equivalent, not a different idea.
+                '';
+              };
 
-          partOf = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ "graphical-session.target" ];
-            description = ''
-              Stop (and restart, if the target restarts) together with these units. See the
-              header comment: this is `man 7 systemd.special`'s own documented convention for a
-              service that only makes sense while a graphical session is running.
-            '';
-          };
+              partOf = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ "graphical-session.target" ];
+                description = ''
+                  Stop (and restart, if the target restarts) together with these units. See the
+                  header comment: this is `man 7 systemd.special`'s own documented convention for a
+                  service that only makes sense while a graphical session is running.
+                '';
+              };
 
-          after = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ "graphical-session.target" ];
-            description = ''
-              Start only once these units are active. Ordering after graphical-session.target
-              replaces a `sleep 1` guess with a real dependency edge -- but WHAT that edge
-              guarantees is a property of whichever unit pulls the target in, not of the target.
-              On niri it is a genuine readiness gate (niri.service binds and precedes the target
-              and is `Type=notify`, so the target is not reached until the compositor says it is
-              ready -- see the header comment). On a compositor whose unit is `Type=simple`, such
-              as a seated scroll session, it guarantees only that the compositor process has been
-              FORKED: the Wayland socket may not exist for another second or more, and components
-              ordered here will start and fail against it. The restart backoff
-              (`restartSec`/`startLimitBurst`/`startLimitIntervalSec`, above) is what covers that
-              gap -- ordering alone cannot, since there is no unit left to order against.
-            '';
-          };
+              after = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ "graphical-session.target" ];
+                description = ''
+                  Start only once these units are active. Ordering after graphical-session.target
+                  replaces a `sleep 1` guess with a real dependency edge -- but WHAT that edge
+                  guarantees is a property of whichever unit pulls the target in, not of the target.
+                  On niri it is a genuine readiness gate (niri.service binds and precedes the target
+                  and is `Type=notify`, so the target is not reached until the compositor says it is
+                  ready -- see the header comment). On a compositor whose unit is `Type=simple`, such
+                  as a seated scroll session, it guarantees only that the compositor process has been
+                  FORKED: the Wayland socket may not exist for another second or more, and components
+                  ordered here will start and fail against it. The restart backoff
+                  (`restartSec`/`startLimitBurst`/`startLimitIntervalSec`, above) is what covers that
+                  gap -- ordering alone cannot, since there is no unit left to order against.
+                '';
+              };
 
-          requires = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-            description = ''
-              Hard dependency, not just ordering: if a listed unit fails to start, this one does
-              not start either. Empty by default -- `partOf`+`after`+being pulled in via
-              `wantedBy` is already the documented pattern (see header), and a hard `Requires=` on
-              graphical-session.target would mean any hiccup in the compositor's own startup takes
-              every session component down with it rather than just this one failing on its own.
-            '';
-          };
+              requires = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ ];
+                description = ''
+                  Hard dependency, not just ordering: if a listed unit fails to start, this one does
+                  not start either. Empty by default -- `partOf`+`after`+being pulled in via
+                  `wantedBy` is already the documented pattern (see header), and a hard `Requires=` on
+                  graphical-session.target would mean any hiccup in the compositor's own startup takes
+                  every session component down with it rather than just this one failing on its own.
+                '';
+              };
 
-          before = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-            example = [ "keyring.service" ];
-            description = ''
-              systemd's `Before=`. Empty by default -- ordinary session components have no unit
-              that needs to wait FOR them (everything here is ordered AFTER
-              graphical-session.target, never before a sibling). The one component that does is a
-              one-shot bootstrap step that must complete before the real daemon it prepares state
-              for ever starts (`keyring.oo7.credential.bootstrap`, below, orders itself
-              `Before = [ "keyring.service" ]` this way) -- `After=`/`Wants=` alone cannot express
-              that direction, since those only ever say what THIS unit waits for, never what waits
-              for it. `readinessBridge`, below, is a second consumer, for a different reason --
-              see `bindsTo`'s own doc.
-            '';
-          };
+              before = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ ];
+                example = [ "keyring.service" ];
+                description = ''
+                  systemd's `Before=`. Empty by default -- ordinary session components have no unit
+                  that needs to wait FOR them (everything here is ordered AFTER
+                  graphical-session.target, never before a sibling). The one component that does is a
+                  one-shot bootstrap step that must complete before the real daemon it prepares state
+                  for ever starts (`keyring.oo7.credential.bootstrap`, below, orders itself
+                  `Before = [ "keyring.service" ]` this way) -- `After=`/`Wants=` alone cannot express
+                  that direction, since those only ever say what THIS unit waits for, never what waits
+                  for it. `readinessBridge`, below, is a second consumer, for a different reason --
+                  see `bindsTo`'s own doc.
+                '';
+              };
 
-          bindsTo = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-            example = [ "graphical-session.target" ];
-            description = ''
-              systemd's `BindsTo=`. Empty by default -- see `partOf`'s own doc for why an
-              ordinary session component only ever STOPS with the target (`PartOf=`), never the
-              reverse. `BindsTo=` is what expresses "pull the named unit in as a dependency when
-              THIS one starts" (`man 5 systemd.unit`: BindsTo is Requires= plus stop
-              propagation) -- the one thing `After=`/`Before=` ordering alone cannot do. Almost no
-              consumer of this file needs it: `graphical-session.target` already has
-              `RefuseManualStart=yes` (a real, systemd-shipped unit, `man 7 systemd.special` --
-              not this repo's own invention) precisely so it is only ever reached as a
-              dependency, never started directly. `readinessBridge`, below, is the one component
-              here that FILLS that dependency role instead of depending on an already-running
-              target -- see its own header for the full mechanism this field exists to support.
-            '';
-          };
+              bindsTo = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ ];
+                example = [ "graphical-session.target" ];
+                description = ''
+                  systemd's `BindsTo=`. Empty by default -- see `partOf`'s own doc for why an
+                  ordinary session component only ever STOPS with the target (`PartOf=`), never the
+                  reverse. `BindsTo=` is what expresses "pull the named unit in as a dependency when
+                  THIS one starts" (`man 5 systemd.unit`: BindsTo is Requires= plus stop
+                  propagation) -- the one thing `After=`/`Before=` ordering alone cannot do. Almost no
+                  consumer of this file needs it: `graphical-session.target` already has
+                  `RefuseManualStart=yes` (a real, systemd-shipped unit, `man 7 systemd.special` --
+                  not this repo's own invention) precisely so it is only ever reached as a
+                  dependency, never started directly. `readinessBridge`, below, is the one component
+                  here that FILLS that dependency role instead of depending on an already-running
+                  target -- see its own header for the full mechanism this field exists to support.
+                '';
+              };
 
-          wantedBy = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ "graphical-session.target" ];
-            description = ''
-              Which targets pull this unit in. This is what makes the component start without a
-              separate `systemctl --user enable` step: home-manager's systemd activation
-              (`systemd.user.startServices`, default true/"sd-switch") creates the `.wants/`
-              symlink and starts/restarts the unit as part of every `home-manager switch`.
-            '';
-          };
+              wantedBy = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ "graphical-session.target" ];
+                description = ''
+                  Which targets pull this unit in. This is what makes the component start without a
+                  separate `systemctl --user enable` step: home-manager's systemd activation
+                  (`systemd.user.startServices`, default true/"sd-switch") creates the `.wants/`
+                  symlink and starts/restarts the unit as part of every `home-manager switch`.
+                '';
+              };
 
-          environment = lib.mkOption {
-            type = lib.types.attrsOf lib.types.str;
-            default = { };
-            example = { NO_AT_BRIDGE = "1"; };
-            description = "Extra environment variables for the executed process.";
-          };
+              environment = lib.mkOption {
+                type = lib.types.attrsOf lib.types.str;
+                default = { };
+                example = {
+                  NO_AT_BRIDGE = "1";
+                };
+                description = "Extra environment variables for the executed process.";
+              };
 
-          unsetEnvironment = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-            example = [ "SCROLLSOCK" "I3SOCK" ];
-            description = ''
-              systemd's `UnsetEnvironment=`: variables REMOVED from the environment this unit
-              inherits, applied after everything else. Empty list renders no directive, same
-              convention as the other list fields here.
+              unsetEnvironment = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ ];
+                example = [
+                  "SCROLLSOCK"
+                  "I3SOCK"
+                ];
+                description = ''
+                  systemd's `UnsetEnvironment=`: variables REMOVED from the environment this unit
+                  inherits, applied after everything else. Empty list renders no directive, same
+                  convention as the other list fields here.
 
-              Not the same thing as `environment` with an empty value, and the difference is what
-              this option is for. A variable set to "" is still SET, so any consumer that tests for
-              presence rather than contents still finds it — which is exactly how a client library
-              that probes several socket variables in priority order behaves. Only unsetting it
-              makes the probe fall through to the next candidate.
+                  Not the same thing as `environment` with an empty value, and the difference is what
+                  this option is for. A variable set to "" is still SET, so any consumer that tests for
+                  presence rather than contents still finds it — which is exactly how a client library
+                  that probes several socket variables in priority order behaves. Only unsetting it
+                  makes the probe fall through to the next candidate.
 
-              THE CASE THIS EXISTS FOR, so it is not rediscovered: pointing a sway-IPC client at a
-              compatibility shim by setting `SWAYSOCK` alone does nothing if the compositor also
-              exports its own variable (scroll exports `SCROLLSOCK`), because the client prefers
-              the compositor-specific one and connects straight past the shim. Nothing fails, no
-              error appears anywhere — the client simply talks to the compositor directly and
-              behaves as though the shim were not installed.
-            '';
-          };
+                  THE CASE THIS EXISTS FOR, so it is not rediscovered: pointing a sway-IPC client at a
+                  compatibility shim by setting `SWAYSOCK` alone does nothing if the compositor also
+                  exports its own variable (scroll exports `SCROLLSOCK`), because the client prefers
+                  the compositor-specific one and connects straight past the shim. Nothing fails, no
+                  error appears anywhere — the client simply talks to the compositor directly and
+                  behaves as though the shim were not installed.
+                '';
+              };
 
-          loadCredentialEncrypted = lib.mkOption {
-            type = lib.types.attrsOf lib.types.str;
-            default = { };
-            example = {
-              "oo7.keyring-encryption-password" = "/etc/credstore.encrypted/oo7.keyring-encryption-password";
+              loadCredentialEncrypted = lib.mkOption {
+                type = lib.types.attrsOf lib.types.str;
+                default = { };
+                example = {
+                  "oo7.keyring-encryption-password" = "/etc/credstore.encrypted/oo7.keyring-encryption-password";
+                };
+                description = ''
+                  systemd's `LoadCredentialEncrypted=`, one `ID = PATH;` entry per directive (systemd
+                  permits repeating this key; this option therefore takes an attrset, not a single
+                  string, the same shape as `environment` above). THE MECHANISM the `keyring.oo7.
+                  credential.*` convenience below populates for oo7's autologin-safe unlock (see the
+                  keyring assembly's header comment) -- exposed generically here, on the same
+                  "mechanism vs convenience" split as `command`/`environment`, for any other unit that
+                  needs a systemd-encrypted-credential-backed secret and isn't already one of the named
+                  blocks.
+
+                  THE `--user`/`--uid` SCOPE GOTCHA, PROVED LIVE, NOT ASSUMED. A credential encrypted
+                  the "obvious" way -- `systemd-creds encrypt --with-key=host <input> <path>`, no scope
+                  flag -- fails hard when loaded into a systemd `--user` unit: `Scope mismatch` /
+                  `Failed to set up credentials: Wrong medium type`, exit 243/CREDENTIALS. Verified live
+                  on the server, via SSH from a second host: a `systemd-run --user` unit given exactly
+                  this option's own directive, fed a host-key-encrypted blob
+                  produced WITHOUT `--user --uid=`, failed with precisely that error; re-encrypting the
+                  identical plaintext with `systemd-creds encrypt --user --uid=1000 --with-key=host ...`
+                  -- a USER-SCOPED blob -- and changing nothing else made the same unit work. This
+                  option cannot enforce that scoping from here: it only wires an already-encrypted PATH
+                  into the unit, the same way `command` only wires an already-built invocation. Getting
+                  the encryption step right is the consumer's (or the host's own provisioning's) job.
+
+                  THE HOST KEY, DELIBERATELY, NEVER THE TPM. `--with-key=host` (not `--with-key=tpm2`)
+                  was the mandate this proof implements, not an oversight this module quietly went
+                  along with: the host key (`/var/lib/systemd/credential.secret`) lives on the same
+                  LUKS-encrypted volume the disk passphrase already unlocks at boot, so the credential
+                  is decryptable only on that one host and only after that one passphrase -- no TPM
+                  involved, matching an estate that deliberately rejected TPM for LUKS itself. This
+                  option has no opinion about HOW the referenced file was encrypted (it just names a
+                  path); documented here because getting that flag wrong is the single most likely way
+                  to reproduce the exact failure this comment describes.
+                '';
+              };
             };
-            description = ''
-              systemd's `LoadCredentialEncrypted=`, one `ID = PATH;` entry per directive (systemd
-              permits repeating this key; this option therefore takes an attrset, not a single
-              string, the same shape as `environment` above). THE MECHANISM the `keyring.oo7.
-              credential.*` convenience below populates for oo7's autologin-safe unlock (see the
-              keyring assembly's header comment) -- exposed generically here, on the same
-              "mechanism vs convenience" split as `command`/`environment`, for any other unit that
-              needs a systemd-encrypted-credential-backed secret and isn't already one of the named
-              blocks.
-
-              THE `--user`/`--uid` SCOPE GOTCHA, PROVED LIVE, NOT ASSUMED. A credential encrypted
-              the "obvious" way -- `systemd-creds encrypt --with-key=host <input> <path>`, no scope
-              flag -- fails hard when loaded into a systemd `--user` unit: `Scope mismatch` /
-              `Failed to set up credentials: Wrong medium type`, exit 243/CREDENTIALS. Verified live
-              on the server, via SSH from a second host: a `systemd-run --user` unit given exactly
-              this option's own directive, fed a host-key-encrypted blob
-              produced WITHOUT `--user --uid=`, failed with precisely that error; re-encrypting the
-              identical plaintext with `systemd-creds encrypt --user --uid=1000 --with-key=host ...`
-              -- a USER-SCOPED blob -- and changing nothing else made the same unit work. This
-              option cannot enforce that scoping from here: it only wires an already-encrypted PATH
-              into the unit, the same way `command` only wires an already-built invocation. Getting
-              the encryption step right is the consumer's (or the host's own provisioning's) job.
-
-              THE HOST KEY, DELIBERATELY, NEVER THE TPM. `--with-key=host` (not `--with-key=tpm2`)
-              was the mandate this proof implements, not an oversight this module quietly went
-              along with: the host key (`/var/lib/systemd/credential.secret`) lives on the same
-              LUKS-encrypted volume the disk passphrase already unlocks at boot, so the credential
-              is decryptable only on that one host and only after that one passphrase -- no TPM
-              involved, matching an estate that deliberately rejected TPM for LUKS itself. This
-              option has no opinion about HOW the referenced file was encrypted (it just names a
-              path); documented here because getting that flag wrong is the single most likely way
-              to reproduce the exact failure this comment describes.
-            '';
-          };
-        };
-      }));
+          }
+        )
+      );
       default = { };
       description = ''
         The mechanism: an arbitrary named session component, rendered as one systemd user
@@ -1652,7 +1702,10 @@ in
       };
 
       lockAtStartCommandMode = lib.mkOption {
-        type = lib.types.enum [ "foreground" "daemonizing" ];
+        type = lib.types.enum [
+          "foreground"
+          "daemonizing"
+        ];
         default = "daemonizing";
         description = ''
           The process contract implemented by `lockCommand -f` when `lockAtStart` starts it.
@@ -1729,8 +1782,12 @@ in
 
       environment = lib.mkOption {
         type = lib.types.attrsOf lib.types.str;
-        default = { GSK_RENDERER = "cairo"; };
-        example = { GSK_RENDERER = "cairo"; };
+        default = {
+          GSK_RENDERER = "cairo";
+        };
+        example = {
+          GSK_RENDERER = "cairo";
+        };
         description = ''
           Environment scoped to the authentication-agent process. The default keeps GTK4 agents
           such as Soteria on GTK's CPU-side Cairo renderer; non-GTK agents simply ignore it.
@@ -2161,123 +2218,139 @@ in
   config = lib.mkIf cfg.enable {
     nixdesktop.session.services = wellKnownServices;
 
-    systemd.user.services =
-      lib.mapAttrs toSystemdUnit (lib.filterAttrs (_: svc: svc.enable) cfg.services);
+    systemd.user.services = lib.mapAttrs toSystemdUnit (
+      lib.filterAttrs (_: svc: svc.enable) cfg.services
+    );
 
     # ── ordering cycles ──────────────────────────────────────────────────────────────────────
     # One assertion per loop found rather than a single aggregate one, so a config with two of
     # them names both instead of reporting the first and hiding the rest -- see `cycleFindings`'
     # own header in the `let` block above for the mechanism and for the live failure that
     # introduced this.
-    assertions = (map (f: { assertion = false; message = cycleMessage f; }) cycleFindings) ++ [
-      {
-        assertion = !cfg.readinessBridge.enable
-          || builtins.match "[a-z0-9][a-z0-9_-]*" cfg.readinessBridge.serviceName != null;
-        message = "nixdesktop.session.readinessBridge.serviceName must be a lowercase service slug";
-      }
-      {
-        assertion = !cfg.readinessBridge.enable
-          || builtins.match "[A-Z_][A-Z0-9_]*" cfg.readinessBridge.socketEnvironment != null;
-        message = "nixdesktop.session.readinessBridge.socketEnvironment must be an environment-variable name";
-      }
-      # ── keyring provider assertions ────────────────────────────────────────────────────────
-      {
-        # Checked unconditionally, independent of `keyring.enable` -- see the keyring assembly's
-        # header comment for why this had to become a real, catchable assertion rather than
-        # something an enum's own shape ruled out structurally: a consumer reaching past this
-        # option group into `nixdesktop.session.services.keyring` directly could otherwise still
-        # produce two competing daemons with nothing here to notice, and setting both booleans is
-        # never a legitimate state regardless of whether the umbrella `enable` happens to be on.
-        assertion = !(cfg.keyring.oo7.enable && cfg.keyring.gnomeKeyring.enable);
-        message = ''
-          nixdesktop.session.keyring: choose exactly one provider -- both `oo7.enable` and
-          `gnomeKeyring.enable` are true. Two Secret Service daemons racing for the same D-Bus
-          name (org.freedesktop.secrets) is a confusing, intermittent failure -- apps losing their
-          stored secrets depending on which one won the race -- never a working configuration.
-          Disable one.
-        '';
-      }
-      {
-        # `oo7.enable && !oo7.renderDaemon` is excluded on purpose, NOT an oversight: that
-        # combination means "oo7 IS the active provider, it just deliberately renders no
-        # `keyring` unit of its own" (see `renderDaemon`'s own header comment for the live bug
-        # this state exists to fix) -- `effectiveKeyringCommand == null` is the CORRECT, intended
-        # outcome there, not the "nobody chose a provider" misconfiguration this assertion exists
-        # to catch. Without this exclusion, the very state `renderDaemon = false` was built to
-        # express would itself become a build failure, which would defeat the option entirely.
-        assertion = !(cfg.keyring.enable && effectiveKeyringCommand == null
-          && !(cfg.keyring.oo7.enable && !cfg.keyring.oo7.renderDaemon));
-        message = ''
-          nixdesktop.session.keyring.enable is true but nothing tells it what to run: neither
-          `oo7.enable` nor `gnomeKeyring.enable` is set, and `command` is null. Enable a provider,
-          or set `command` directly as the escape hatch. (If you intended oo7 with no daemon of
-          its own, set `oo7.enable = true` and `oo7.renderDaemon = false` explicitly -- that
-          combination is exempted from this assertion, not silently accepted by accident.)
-        '';
-      }
-      {
-        assertion = !(cfg.keyring.oo7.credential.enable && cfg.keyring.oo7.credential.path == null);
-        message = ''
-          nixdesktop.session.keyring.oo7.credential.enable is true but `credential.path` is null.
-          There is no sane default location for the encrypted credential blob across hosts -- set
-          it to wherever `systemd-creds encrypt --user --uid=<uid> --with-key=host` actually wrote
-          it (see that option's own doc for the full proof).
-        '';
-      }
-      # ── oo7 keyring bootstrap assertions ──────────────────────────────────────────────────────
-      # Two independent booleans again (`credential.bootstrap.enable` nested two levels under
-      # `oo7.enable`/`credential.enable`, neither of which it implies just by being set), the exact
-      # same reasoning as `oo7.enable`/`gnomeKeyring.enable` above: a consumer can set
-      # `bootstrap.enable = true` while never having turned on the credential (or the provider)
-      # that bootstrap step exists to serve, and that must be a named build failure rather than a
-      # silently-inert option or a bootstrap unit that renders with a `LoadCredentialEncrypted=`
-      # pointing at nothing (`keyringLoadCredentialEncrypted` would be `{ }` in that case, which the
-      # wellKnownServices guard's OWN gate already prevents by not being reached at all when
-      # `credential.enable` is false -- but a consumer relying on that silent non-render instead of
-      # a clear error is exactly the class of failure this file's assertions exist to name).
-      {
-        assertion = !(cfg.keyring.oo7.credential.bootstrap.enable && !cfg.keyring.oo7.credential.enable);
-        message = ''
-          nixdesktop.session.keyring.oo7.credential.bootstrap.enable is true but
-          `credential.enable` is false. The bootstrap step reuses the daemon's own unlock
-          credential (one credential, two readers -- see `credential.bootstrap`'s own doc) and has
-          nothing to load without it. Enable `credential.enable` too (with a real `credential.path`
-          -- see that option's own assertion above), or turn bootstrap back off.
-        '';
-      }
-      {
-        assertion = !(cfg.keyring.oo7.credential.bootstrap.enable && !cfg.keyring.oo7.enable);
-        message = ''
-          nixdesktop.session.keyring.oo7.credential.bootstrap.enable is true but `oo7.enable` is
-          false. This bootstrap step exists solely to prepare a keyring FILE for oo7-daemon's own
-          credential-based unlock (see `credential.bootstrap`'s own header) -- it has no purpose,
-          and nothing to order `before = [ "<daemonServiceName>.service" ]` against, when oo7
-          itself is not the active provider. Enable `oo7.enable`, or turn bootstrap back off.
-        '';
-      }
-      # The one combination `renderDaemon`/`daemonServiceName` cannot be left to disagree
-      # silently: see `renderDaemon`'s own header comment for the live bug that introduced both
-      # options, and `daemonServiceName`'s own doc for exactly why getting this wrong does NOT
-      # fail loudly on its own (a `Before=` edge onto a unit that is never created is a silent
-      # systemd no-op, not an error) -- this assertion is what turns it into a named build failure
-      # instead. `checks/oo7-convergence.nix` (the infra checkout) re-proves the same invariant
-      # against each host's own real rendered config, not merely against this option's own default.
-      {
-        assertion = !(cfg.keyring.oo7.credential.bootstrap.enable && !cfg.keyring.oo7.renderDaemon
-          && cfg.keyring.oo7.credential.bootstrap.daemonServiceName == "keyring");
-        message = ''
-          nixdesktop.session.keyring.oo7.renderDaemon is false (this module renders no daemon of
-          its own) but credential.bootstrap.daemonServiceName is still "keyring" -- that name only
-          ever refers to THIS module's own daemon entry, which renderDaemon = false means is never
-          created. `before = [ "keyring.service" ]` would then order this bootstrap step against a
-          unit that does not exist, which systemd treats as a silent no-op rather than a build or
-          runtime failure -- see that option's own doc. State the REAL daemon unit's bare name
-          explicitly (e.g. "oo7-daemon" for a pacman `oo7` package's own packaged unit, and set
-          `daemonTarget` to match its real `[Install] WantedBy=` target too), or turn
-          `renderDaemon` back on.
-        '';
-      }
-    ];
+    assertions =
+      (map (f: {
+        assertion = false;
+        message = cycleMessage f;
+      }) cycleFindings)
+      ++ [
+        {
+          assertion =
+            !cfg.readinessBridge.enable
+            || builtins.match "[a-z0-9][a-z0-9_-]*" cfg.readinessBridge.serviceName != null;
+          message = "nixdesktop.session.readinessBridge.serviceName must be a lowercase service slug";
+        }
+        {
+          assertion =
+            !cfg.readinessBridge.enable
+            || builtins.match "[A-Z_][A-Z0-9_]*" cfg.readinessBridge.socketEnvironment != null;
+          message = "nixdesktop.session.readinessBridge.socketEnvironment must be an environment-variable name";
+        }
+        # ── keyring provider assertions ────────────────────────────────────────────────────────
+        {
+          # Checked unconditionally, independent of `keyring.enable` -- see the keyring assembly's
+          # header comment for why this had to become a real, catchable assertion rather than
+          # something an enum's own shape ruled out structurally: a consumer reaching past this
+          # option group into `nixdesktop.session.services.keyring` directly could otherwise still
+          # produce two competing daemons with nothing here to notice, and setting both booleans is
+          # never a legitimate state regardless of whether the umbrella `enable` happens to be on.
+          assertion = !(cfg.keyring.oo7.enable && cfg.keyring.gnomeKeyring.enable);
+          message = ''
+            nixdesktop.session.keyring: choose exactly one provider -- both `oo7.enable` and
+            `gnomeKeyring.enable` are true. Two Secret Service daemons racing for the same D-Bus
+            name (org.freedesktop.secrets) is a confusing, intermittent failure -- apps losing their
+            stored secrets depending on which one won the race -- never a working configuration.
+            Disable one.
+          '';
+        }
+        {
+          # `oo7.enable && !oo7.renderDaemon` is excluded on purpose, NOT an oversight: that
+          # combination means "oo7 IS the active provider, it just deliberately renders no
+          # `keyring` unit of its own" (see `renderDaemon`'s own header comment for the live bug
+          # this state exists to fix) -- `effectiveKeyringCommand == null` is the CORRECT, intended
+          # outcome there, not the "nobody chose a provider" misconfiguration this assertion exists
+          # to catch. Without this exclusion, the very state `renderDaemon = false` was built to
+          # express would itself become a build failure, which would defeat the option entirely.
+          assertion =
+            !(
+              cfg.keyring.enable
+              && effectiveKeyringCommand == null
+              && !(cfg.keyring.oo7.enable && !cfg.keyring.oo7.renderDaemon)
+            );
+          message = ''
+            nixdesktop.session.keyring.enable is true but nothing tells it what to run: neither
+            `oo7.enable` nor `gnomeKeyring.enable` is set, and `command` is null. Enable a provider,
+            or set `command` directly as the escape hatch. (If you intended oo7 with no daemon of
+            its own, set `oo7.enable = true` and `oo7.renderDaemon = false` explicitly -- that
+            combination is exempted from this assertion, not silently accepted by accident.)
+          '';
+        }
+        {
+          assertion = !(cfg.keyring.oo7.credential.enable && cfg.keyring.oo7.credential.path == null);
+          message = ''
+            nixdesktop.session.keyring.oo7.credential.enable is true but `credential.path` is null.
+            There is no sane default location for the encrypted credential blob across hosts -- set
+            it to wherever `systemd-creds encrypt --user --uid=<uid> --with-key=host` actually wrote
+            it (see that option's own doc for the full proof).
+          '';
+        }
+        # ── oo7 keyring bootstrap assertions ──────────────────────────────────────────────────────
+        # Two independent booleans again (`credential.bootstrap.enable` nested two levels under
+        # `oo7.enable`/`credential.enable`, neither of which it implies just by being set), the exact
+        # same reasoning as `oo7.enable`/`gnomeKeyring.enable` above: a consumer can set
+        # `bootstrap.enable = true` while never having turned on the credential (or the provider)
+        # that bootstrap step exists to serve, and that must be a named build failure rather than a
+        # silently-inert option or a bootstrap unit that renders with a `LoadCredentialEncrypted=`
+        # pointing at nothing (`keyringLoadCredentialEncrypted` would be `{ }` in that case, which the
+        # wellKnownServices guard's OWN gate already prevents by not being reached at all when
+        # `credential.enable` is false -- but a consumer relying on that silent non-render instead of
+        # a clear error is exactly the class of failure this file's assertions exist to name).
+        {
+          assertion = !(cfg.keyring.oo7.credential.bootstrap.enable && !cfg.keyring.oo7.credential.enable);
+          message = ''
+            nixdesktop.session.keyring.oo7.credential.bootstrap.enable is true but
+            `credential.enable` is false. The bootstrap step reuses the daemon's own unlock
+            credential (one credential, two readers -- see `credential.bootstrap`'s own doc) and has
+            nothing to load without it. Enable `credential.enable` too (with a real `credential.path`
+            -- see that option's own assertion above), or turn bootstrap back off.
+          '';
+        }
+        {
+          assertion = !(cfg.keyring.oo7.credential.bootstrap.enable && !cfg.keyring.oo7.enable);
+          message = ''
+            nixdesktop.session.keyring.oo7.credential.bootstrap.enable is true but `oo7.enable` is
+            false. This bootstrap step exists solely to prepare a keyring FILE for oo7-daemon's own
+            credential-based unlock (see `credential.bootstrap`'s own header) -- it has no purpose,
+            and nothing to order `before = [ "<daemonServiceName>.service" ]` against, when oo7
+            itself is not the active provider. Enable `oo7.enable`, or turn bootstrap back off.
+          '';
+        }
+        # The one combination `renderDaemon`/`daemonServiceName` cannot be left to disagree
+        # silently: see `renderDaemon`'s own header comment for the live bug that introduced both
+        # options, and `daemonServiceName`'s own doc for exactly why getting this wrong does NOT
+        # fail loudly on its own (a `Before=` edge onto a unit that is never created is a silent
+        # systemd no-op, not an error) -- this assertion is what turns it into a named build failure
+        # instead. `checks/oo7-convergence.nix` (the infra checkout) re-proves the same invariant
+        # against each host's own real rendered config, not merely against this option's own default.
+        {
+          assertion =
+            !(
+              cfg.keyring.oo7.credential.bootstrap.enable
+              && !cfg.keyring.oo7.renderDaemon
+              && cfg.keyring.oo7.credential.bootstrap.daemonServiceName == "keyring"
+            );
+          message = ''
+            nixdesktop.session.keyring.oo7.renderDaemon is false (this module renders no daemon of
+            its own) but credential.bootstrap.daemonServiceName is still "keyring" -- that name only
+            ever refers to THIS module's own daemon entry, which renderDaemon = false means is never
+            created. `before = [ "keyring.service" ]` would then order this bootstrap step against a
+            unit that does not exist, which systemd treats as a silent no-op rather than a build or
+            runtime failure -- see that option's own doc. State the REAL daemon unit's bare name
+            explicitly (e.g. "oo7-daemon" for a pacman `oo7` package's own packaged unit, and set
+            `daemonTarget` to match its real `[Install] WantedBy=` target too), or turn
+            `renderDaemon` back on.
+          '';
+        }
+      ];
 
     # ── patchbay SNI-host warning ─────────────────────────────────────────────────────────────
     # See the `patchbay` option group's own header comment, "THE SNI-HOST DEPENDENCY", for why

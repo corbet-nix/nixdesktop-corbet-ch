@@ -62,118 +62,125 @@ let
     "video-files"
   ];
 
-  actionType = lib.types.submodule ({ name, ... }: {
-    options = {
-      name = lib.mkOption {
-        type = lib.types.str;
-        example = "Open Terminal Here";
-        description = ''
-          The label shown in the context menu. Mandatory, and deliberately not defaulted to the
-          attribute name: an attribute name is a slug, and a slug in a context menu is a bug
-          nobody would think to look for in a config file.
-        '';
-      };
+  actionType = lib.types.submodule (
+    { name, ... }: {
+      options = {
+        name = lib.mkOption {
+          type = lib.types.str;
+          example = "Open Terminal Here";
+          description = ''
+            The label shown in the context menu. Mandatory, and deliberately not defaulted to the
+            attribute name: an attribute name is a slug, and a slug in a context menu is a bug
+            nobody would think to look for in a config file.
+          '';
+        };
 
-      command = lib.mkOption {
-        type = lib.types.str;
-        example = "exo-open --working-directory %f --launch TerminalEmulator";
-        description = ''
-          The command to run. Split with shell-style argv parsing and executed directly — there is
-          no shell, so pipes, redirections and `$VAR` expansion do not work; wrap those in
-          `sh -c '...'` explicitly.
+        command = lib.mkOption {
+          type = lib.types.str;
+          example = "exo-open --working-directory %f --launch TerminalEmulator";
+          description = ''
+            The command to run. Split with shell-style argv parsing and executed directly — there is
+            no shell, so pipes, redirections and `$VAR` expansion do not work; wrap those in
+            `sh -c '...'` explicitly.
 
-          Substituted before the split: `%f`/`%F` (path of the first selected file / all of them),
-          `%u`/`%U` (the same as URIs), and Thunar's own `%d`/`%D` (directory containing the first
-          file / all of them) and `%n`/`%N` (basename of the first file / all of them). Each
-          expansion is quoted for you. A literal percent is `%%`.
-        '';
-      };
+            Substituted before the split: `%f`/`%F` (path of the first selected file / all of them),
+            `%u`/`%U` (the same as URIs), and Thunar's own `%d`/`%D` (directory containing the first
+            file / all of them) and `%n`/`%N` (basename of the first file / all of them). Each
+            expansion is quoted for you. A literal percent is `%%`.
+          '';
+        };
 
-      id = lib.mkOption {
-        type = lib.types.str;
-        default = "nixdesktop-${name}";
-        defaultText = lib.literalMD "`nixdesktop-` followed by the attribute name";
-        description = ''
-          The action's `<unique-id>`. Opaque to Thunar — any stable string will do — but it must
-          exist and it must not change between switches; see this file's header for what Thunar
-          does to a file whose actions have no ids, and why that costs the consumer their symlink.
-          Override it only to adopt an id Thunar itself generated earlier.
-        '';
-      };
+        id = lib.mkOption {
+          type = lib.types.str;
+          default = "nixdesktop-${name}";
+          defaultText = lib.literalMD "`nixdesktop-` followed by the attribute name";
+          description = ''
+            The action's `<unique-id>`. Opaque to Thunar — any stable string will do — but it must
+            exist and it must not change between switches; see this file's header for what Thunar
+            does to a file whose actions have no ids, and why that costs the consumer their symlink.
+            Override it only to adopt an id Thunar itself generated earlier.
+          '';
+        };
 
-      description = lib.mkOption {
-        type = lib.types.str;
-        default = "";
-        example = "Open a terminal in this directory";
-        description = "Tooltip shown for the action in the context menu.";
-      };
+        description = lib.mkOption {
+          type = lib.types.str;
+          default = "";
+          example = "Open a terminal in this directory";
+          description = "Tooltip shown for the action in the context menu.";
+        };
 
-      icon = lib.mkOption {
-        type = lib.types.str;
-        default = "";
-        example = "utilities-terminal";
-        description = ''
-          Icon name (an icon-theme name, or an absolute path). Empty for no icon.
-        '';
-      };
+        icon = lib.mkOption {
+          type = lib.types.str;
+          default = "";
+          example = "utilities-terminal";
+          description = ''
+            Icon name (an icon-theme name, or an absolute path). Empty for no icon.
+          '';
+        };
 
-      patterns = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ "*" ];
-        example = [ "*.tar.gz" "*.tar.bz2" "*.zip" ];
-        description = ''
-          Glob patterns the selected file names must match for the action to appear. Joined with
-          `;` — the separator Thunar splits on — so no pattern may contain one.
-        '';
-      };
+        patterns = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ "*" ];
+          example = [
+            "*.tar.gz"
+            "*.tar.bz2"
+            "*.zip"
+          ];
+          description = ''
+            Glob patterns the selected file names must match for the action to appear. Joined with
+            `;` — the separator Thunar splits on — so no pattern may contain one.
+          '';
+        };
 
-      fileTypes = lib.mkOption {
-        type = lib.types.listOf (lib.types.enum allFileTypes);
-        default = allFileTypes;
-        example = [ "directories" ];
-        description = ''
-          Which kinds of selection the action appears for. Defaults to all of them, i.e. any
-          selection whose names also match `patterns`. Narrow it freely; emptying it is an
-          assertion failure, because Thunar can then never show the action at all.
-        '';
-      };
+        fileTypes = lib.mkOption {
+          type = lib.types.listOf (lib.types.enum allFileTypes);
+          default = allFileTypes;
+          example = [ "directories" ];
+          description = ''
+            Which kinds of selection the action appears for. Defaults to all of them, i.e. any
+            selection whose names also match `patterns`. Narrow it freely; emptying it is an
+            assertion failure, because Thunar can then never show the action at all.
+          '';
+        };
 
-      startupNotify = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = ''
-          Emit `<startup-notify/>`, so the desktop shows launch feedback (a busy cursor) while the
-          command starts. Correct for anything that opens a window, wrong for a command that exits
-          without opening one — the feedback then hangs until it times out.
-        '';
-      };
+        startupNotify = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = ''
+            Emit `<startup-notify/>`, so the desktop shows launch feedback (a busy cursor) while the
+            command starts. Correct for anything that opens a window, wrong for a command that exits
+            without opening one — the feedback then hangs until it times out.
+          '';
+        };
 
-      range = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        example = "2-";
-        description = ''
-          How many files may be selected for the action to appear, as Thunar's `<range>`:
-          `"1"` for exactly one, `"2-"` for two or more, `"1-3"` for a bounded range. Null for no
-          restriction.
-        '';
-      };
+        range = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "2-";
+          description = ''
+            How many files may be selected for the action to appear, as Thunar's `<range>`:
+            `"1"` for exactly one, `"2-"` for two or more, `"1-3"` for a bounded range. Null for no
+            restriction.
+          '';
+        };
 
-      submenu = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        example = "Archive";
-        description = ''
-          Name of a submenu to file the action under, or null to place it in the context menu
-          directly. Actions sharing a submenu name are grouped together.
-        '';
+        submenu = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "Archive";
+          description = ''
+            Name of a submenu to file the action under, or null to place it in the context menu
+            directly. Actions sharing a submenu name are grouped together.
+          '';
+        };
       };
-    };
-  });
+    }
+  );
 
   flagElement = type: "\t<${type}/>";
 
-  renderAction = action:
+  renderAction =
+    action:
     let
       # Thunar's own element order when IT writes this file, kept deliberately: a diff between a
       # generated uca.xml and one Thunar has rewritten is then about content, never about layout.
@@ -185,7 +192,9 @@ let
           "\t<unique-id>${lib.escapeXML action.id}</unique-id>"
           "\t<command>${lib.escapeXML action.command}</command>"
         ]
-        ++ lib.optional (action.description != "") "\t<description>${lib.escapeXML action.description}</description>"
+        ++ lib.optional (
+          action.description != ""
+        ) "\t<description>${lib.escapeXML action.description}</description>"
         ++ lib.optional (action.range != null) "\t<range>${lib.escapeXML action.range}</range>"
         ++ [ "\t<patterns>${lib.escapeXML (lib.concatStringsSep ";" action.patterns)}</patterns>" ]
         ++ lib.optional action.startupNotify "\t<startup-notify/>"
@@ -205,8 +214,8 @@ let
   ids = map (a: a.id) actions;
   duplicateIds = lib.unique (lib.filter (id: lib.count (i: i == id) ids > 1) ids);
 
-  ucaXml = lib.concatStringsSep "\n"
-    (
+  ucaXml =
+    lib.concatStringsSep "\n" (
       [
         ''<?xml version="1.0" encoding="UTF-8"?>''
         "<!-- Generated by nixdesktop (home/thunar.nix). Thunar's own custom-action editor writes"
@@ -215,7 +224,8 @@ let
       ]
       ++ map renderAction actions
       ++ [ "</actions>" ]
-    ) + "\n";
+    )
+    + "\n";
 in
 {
   options.nixdesktop.thunar = {

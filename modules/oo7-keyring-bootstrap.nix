@@ -53,7 +53,12 @@
 # "this file states the fact, not the package" boundary). It only wires `wants`/`after` onto
 # whichever unit `daemonServiceName` names, so the consuming host must actually have one — the same
 # "hosts supply values" split every other role in this repo already draws.
-{ lib, config, pkgs, ... }:
+{
+  lib,
+  config,
+  pkgs,
+  ...
+}:
 let
   cfg = config.nixdesktop.oo7.keyringBootstrap;
 

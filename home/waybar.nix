@@ -26,7 +26,10 @@ in
       example = {
         layer = "top";
         modules-left = [ "niri/workspaces" ];
-        modules-right = [ "tray" "clock" ];
+        modules-right = [
+          "tray"
+          "clock"
+        ];
       };
       description = ''
         Top-level waybar config (~/.config/waybar/config), as an attrset -- serialized to JSON
@@ -39,7 +42,9 @@ in
       type = lib.types.attrs;
       default = { };
       example = {
-        "niri/workspaces" = { on-click = "activate"; };
+        "niri/workspaces" = {
+          on-click = "activate";
+        };
         "tray" = {
           icon-size = 21;
           spacing = 10;

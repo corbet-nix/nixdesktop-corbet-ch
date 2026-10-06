@@ -36,8 +36,7 @@ let
 in
 {
   options.nixdesktop.desktop = {
-    enable = lib.mkEnableOption
-      "desktop policy (declare the roles a session needs, for whichever compositor `compositor` names; a platform backend installs them)";
+    enable = lib.mkEnableOption "desktop policy (declare the roles a session needs, for whichever compositor `compositor` names; a platform backend installs them)";
 
     compositor = lib.mkOption {
       type = lib.types.str;
@@ -54,7 +53,14 @@ in
     };
 
     bar = lib.mkOption {
-      type = lib.types.nullOr (lib.types.enum [ "waybar" "ironbar" "eww" "noctalia" ]);
+      type = lib.types.nullOr (
+        lib.types.enum [
+          "waybar"
+          "ironbar"
+          "eww"
+          "noctalia"
+        ]
+      );
       default = "waybar";
       description = ''
         Status bar, or null for none.
@@ -71,7 +77,12 @@ in
     };
 
     notifications = lib.mkOption {
-      type = lib.types.nullOr (lib.types.enum [ "mako" "swaync" ]);
+      type = lib.types.nullOr (
+        lib.types.enum [
+          "mako"
+          "swaync"
+        ]
+      );
       default = "mako";
       description = ''
         Notification daemon, or null when something else owns
@@ -102,7 +113,13 @@ in
     };
 
     polkitAgent = lib.mkOption {
-      type = lib.types.nullOr (lib.types.enum [ "soteria" "polkit-kde-agent" "lxqt-policykit" ]);
+      type = lib.types.nullOr (
+        lib.types.enum [
+          "soteria"
+          "polkit-kde-agent"
+          "lxqt-policykit"
+        ]
+      );
       default = "soteria";
       description = ''
         Polkit authentication agent, or null for none. Without one, any privileged GUI prompt
@@ -120,7 +137,13 @@ in
     };
 
     keyring = lib.mkOption {
-      type = lib.types.nullOr (lib.types.enum [ "gnome-keyring" "kwallet" "oo7" ]);
+      type = lib.types.nullOr (
+        lib.types.enum [
+          "gnome-keyring"
+          "kwallet"
+          "oo7"
+        ]
+      );
       default = "gnome-keyring";
       description = ''
         Secret-service provider (`org.freedesktop.secrets`), or null for none. Only one may run:

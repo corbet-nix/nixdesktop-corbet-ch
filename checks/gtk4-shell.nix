@@ -25,7 +25,10 @@
 #   · THE OPTIONAL LAUNCHER FILE. Existing consumers must get byte-for-byte the same generated
 #     files when they do not opt in, while an opted-in launcher gets JSON in its own fault domain
 #     without pulling a package or service into this deliberately package-less module.
-{ pkgs, lib ? pkgs.lib }:
+{
+  pkgs,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
   inherit (support) report;
@@ -35,23 +38,47 @@ let
   # declare. home-manager sets it for real; a literal here keeps the expected paths legible below.
   stubs = { lib, ... }: {
     options = {
-      xdg.configHome = lib.mkOption { type = lib.types.str; default = "/home/u/.config"; };
+      xdg.configHome = lib.mkOption {
+        type = lib.types.str;
+        default = "/home/u/.config";
+      };
       xdg.configFile = lib.mkOption {
         type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
         default = { };
       };
-      home.packages = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      home.file = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
-      assertions = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      warnings = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
-      systemd.user = lib.mkOption { type = lib.types.anything; default = { }; };
+      home.packages = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      home.file = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      assertions = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      warnings = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
+      systemd.user = lib.mkOption {
+        type = lib.types.anything;
+        default = { };
+      };
     };
   };
 
-  evalWith = module: settings: (lib.evalModules {
-    modules = [ stubs module settings ];
-    specialArgs = { inherit pkgs; };
-  }).config;
+  evalWith =
+    module: settings:
+    (lib.evalModules {
+      modules = [
+        stubs
+        module
+        settings
+      ];
+      specialArgs = { inherit pkgs; };
+    }).config;
 
   # ── ironbar ──────────────────────────────────────────────────────────────────────────────────
   ironbarFull = evalWith ../home/ironbar.nix {
@@ -60,7 +87,12 @@ let
       settings.monitors.DP-1 = {
         name = "main";
         position = "top";
-        start = [{ type = "launcher"; icon_size = 18; }];
+        start = [
+          {
+            type = "launcher";
+            icon_size = 18;
+          }
+        ];
       };
       style = ".background { color: #fff; }";
       scripts."weather.sh" = "#!/bin/sh\necho sunny";
@@ -69,7 +101,10 @@ let
   };
 
   ironbarNoStyle = evalWith ../home/ironbar.nix {
-    nixdesktop.ironbar = { enable = true; settings.icon_theme = "Adwaita"; };
+    nixdesktop.ironbar = {
+      enable = true;
+      settings.icon_theme = "Adwaita";
+    };
   };
 
   ironbarExplicitNullLauncher = evalWith ../home/ironbar.nix {
@@ -81,11 +116,17 @@ let
   };
 
   launcherSettings = {
-    folders = [ "Code" "Other" ];
+    folders = [
+      "Code"
+      "Other"
+    ];
     machines = [
       {
         name = "local";
-        inventory = [ "/run/current-system/sw/bin/inventory" "--json" ];
+        inventory = [
+          "/run/current-system/sw/bin/inventory"
+          "--json"
+        ];
         launch = [ "{}" ];
       }
     ];
@@ -113,8 +154,7 @@ let
   };
 
   ironFiles = ironbarFull.xdg.configFile;
-  launcherRoundTrip = builtins.fromJSON
-    ironbarWithLauncher.xdg.configFile."cbar/launcher.json".text;
+  launcherRoundTrip = builtins.fromJSON ironbarWithLauncher.xdg.configFile."cbar/launcher.json".text;
 
   # ── swaync ───────────────────────────────────────────────────────────────────────────────────
   swayncFull = evalWith ../home/swaync.nix {
@@ -122,18 +162,28 @@ let
       enable = true;
       settings = {
         positionX = "right";
-        widgets = [ "title" "dnd" "notifications" ];
+        widgets = [
+          "title"
+          "dnd"
+          "notifications"
+        ];
       };
       style = ".control-center { background: #000; }";
     };
   };
 
   swayncNoStyle = evalWith ../home/swaync.nix {
-    nixdesktop.swaync = { enable = true; settings.positionX = "left"; };
+    nixdesktop.swaync = {
+      enable = true;
+      settings.positionX = "left";
+    };
   };
 
   swayncOff = evalWith ../home/swaync.nix {
-    nixdesktop.swaync = { enable = false; style = "ignored"; };
+    nixdesktop.swaync = {
+      enable = false;
+      style = "ignored";
+    };
   };
 
   # `settings` is serialised with `builtins.toJSON`, so the rendered text IS readable at evaluation
@@ -142,30 +192,43 @@ let
   swayncRoundTrip = builtins.fromJSON swayncFull.xdg.configFile."swaync/config.json".text;
 
   # ── the session plumbing these two need ──────────────────────────────────────────────────────
-  sessionUnits = settings: (lib.evalModules {
-    modules = [
-      stubs
-      ../home/session.nix
-      { nixdesktop.session = { enable = true; } // settings; }
-    ];
-    specialArgs = { inherit pkgs; };
-  }).config.systemd.user.services;
+  sessionUnits =
+    settings:
+    (lib.evalModules {
+      modules = [
+        stubs
+        ../home/session.nix
+        {
+          nixdesktop.session = {
+            enable = true;
+          }
+          // settings;
+        }
+      ];
+      specialArgs = { inherit pkgs; };
+    }).config.systemd.user.services;
 
-  barUnsetting = (sessionUnits {
-    bar.enable = true;
-    bar.command = "ironbar";
-    services.bar.unsetEnvironment = [ "SCROLLSOCK" "I3SOCK" ];
-    services.bar.environment.SWAYSOCK = "%t/scroll-swaycompat.sock";
-  }).bar.Service;
+  barUnsetting =
+    (sessionUnits {
+      bar.enable = true;
+      bar.command = "ironbar";
+      services.bar.unsetEnvironment = [
+        "SCROLLSOCK"
+        "I3SOCK"
+      ];
+      services.bar.environment.SWAYSOCK = "%t/scroll-swaycompat.sock";
+    }).bar.Service;
 
-  barPlain = (sessionUnits { bar.enable = true; bar.command = "waybar"; }).bar.Service;
+  barPlain =
+    (sessionUnits {
+      bar.enable = true;
+      bar.command = "waybar";
+    }).bar.Service;
 
   results = {
     # ── ironbar: placement ────────────────────────────────────────────────────────────────────
-    "ironbar writes config.toml under ~/.config/ironbar" =
-      ironFiles ? "ironbar/config.toml";
-    "ironbar writes style.css when a stylesheet is given" =
-      ironFiles ? "ironbar/style.css";
+    "ironbar writes config.toml under ~/.config/ironbar" = ironFiles ? "ironbar/config.toml";
+    "ironbar writes style.css when a stylesheet is given" = ironFiles ? "ironbar/style.css";
     "ironbar puts scripts in the scripts/ subdirectory, not beside the config" =
       ironFiles ? "ironbar/scripts/weather.sh" && !(ironFiles ? "ironbar/weather.sh");
     "ironbar puts assets beside the config, not in scripts/" =
@@ -180,8 +243,7 @@ let
     # ── ironbar: the empty-stylesheet and disabled cases ──────────────────────────────────────
     "no stylesheet means no style.css at all, so ironbar falls back to the GTK theme" =
       !(ironbarNoStyle.xdg.configFile ? "ironbar/style.css");
-    "...but the config itself is still written" =
-      ironbarNoStyle.xdg.configFile ? "ironbar/config.toml";
+    "...but the config itself is still written" = ironbarNoStyle.xdg.configFile ? "ironbar/config.toml";
     "default launcher settings write no file, preserving the existing output exactly" =
       ironbarNoStyle.xdg.configFile == ironbarExplicitNullLauncher.xdg.configFile
       && lib.attrNames ironbarNoStyle.xdg.configFile == [ "ironbar/config.toml" ];
@@ -194,12 +256,12 @@ let
     "launcher settings round-trip as arbitrary JSON without a duplicated Nix schema" =
       launcherRoundTrip == launcherSettings;
     "opting into launcher settings adds only its JSON file beside the unchanged bar config" =
-      lib.attrNames ironbarWithLauncher.xdg.configFile
-      == [ "cbar/launcher.json" "ironbar/config.toml" ];
-    "launcher settings do not install a package" =
-      ironbarWithLauncher.home.packages == [ ];
-    "launcher settings do not create a service" =
-      ironbarWithLauncher.systemd.user == { };
+      lib.attrNames ironbarWithLauncher.xdg.configFile == [
+        "cbar/launcher.json"
+        "ironbar/config.toml"
+      ];
+    "launcher settings do not install a package" = ironbarWithLauncher.home.packages == [ ];
+    "launcher settings do not create a service" = ironbarWithLauncher.systemd.user == { };
 
     # ── ironbar: the published paths ──────────────────────────────────────────────────────────
     "configDir is derived from xdg.configHome, not hardcoded" =
@@ -213,17 +275,22 @@ let
     "swaync writes style.css when a stylesheet is given" =
       swayncFull.xdg.configFile ? "swaync/style.css";
     "swaync's JSON round-trips: the widget ORDER survives serialisation" =
-      swayncRoundTrip.widgets == [ "title" "dnd" "notifications" ];
-    "...and so do scalar settings" =
-      swayncRoundTrip.positionX == "right";
+      swayncRoundTrip.widgets == [
+        "title"
+        "dnd"
+        "notifications"
+      ];
+    "...and so do scalar settings" = swayncRoundTrip.positionX == "right";
     "no stylesheet means no style.css, so swaync keeps its own packaged one" =
       !(swayncNoStyle.xdg.configFile ? "swaync/style.css");
-    "disabled swaync writes nothing, even with a stylesheet set" =
-      swayncOff.xdg.configFile == { };
+    "disabled swaync writes nothing, even with a stylesheet set" = swayncOff.xdg.configFile == { };
 
     # ── unsetEnvironment: the directive a shimmed IPC client cannot work without ──────────────
     "unsetEnvironment renders UnsetEnvironment= with every name given" =
-      barUnsetting.UnsetEnvironment == [ "SCROLLSOCK" "I3SOCK" ];
+      barUnsetting.UnsetEnvironment == [
+        "SCROLLSOCK"
+        "I3SOCK"
+      ];
     "...alongside Environment=, not instead of it" =
       barUnsetting.Environment == [ "SWAYSOCK=%t/scroll-swaycompat.sock" ];
     "a service that never asked for it renders an empty list, so no directive appears" =

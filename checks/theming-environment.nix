@@ -12,25 +12,31 @@
 # accept this module's write and prove nothing about whether it actually type-checks against the
 # real thing. `nix flake check` on its own only confirms `systemManagerModules.themingEnvironment`
 # IS a module.
-{ pkgs, systemManagerLib, lib ? pkgs.lib }:
+{
+  pkgs,
+  systemManagerLib,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
   inherit (support) report;
 
-  configFor = wantTheming: systemManagerLib.makeSystemConfig {
-    modules = [
-      ../profiles/desktop.nix
-      ../modules/theming-environment.nix
-      {
-        nixdesktop.desktop = {
-          enable = true;
-          compositor = "scroll"; # irrelevant to this module; mandatory the moment the profile is on
-          theming = wantTheming;
-        };
-        nixpkgs.hostPlatform = pkgs.system;
-      }
-    ];
-  };
+  configFor =
+    wantTheming:
+    systemManagerLib.makeSystemConfig {
+      modules = [
+        ../profiles/desktop.nix
+        ../modules/theming-environment.nix
+        {
+          nixdesktop.desktop = {
+            enable = true;
+            compositor = "scroll"; # irrelevant to this module; mandatory the moment the profile is on
+            theming = wantTheming;
+          };
+          nixpkgs.hostPlatform = pkgs.system;
+        }
+      ];
+    };
 
   themed = (configFor true).config;
   untheme = (configFor false).config;
@@ -52,17 +58,23 @@ report "theming-environment" {
   # this module's own `or false` fallback treats "profile absent" identically to "theming off"
   # rather than throwing on a missing attribute.
   "the profile disabled entirely is indistinguishable from theming off, not a missing-attr error" =
-    !((systemManagerLib.makeSystemConfig {
-      modules = [
-        ../profiles/desktop.nix
-        ../modules/theming-environment.nix
-        {
-          # `compositor` still stated even though the profile is disabled -- see
-          # checks/file-manager.nix's own `disabled` fixture for the same choice: a consumer's
-          # real config would still be carrying it, disabled or not.
-          nixdesktop.desktop = { enable = false; compositor = "scroll"; };
-          nixpkgs.hostPlatform = pkgs.system;
-        }
-      ];
-    }).config.environment.etc ? environment);
+    !(
+      (systemManagerLib.makeSystemConfig {
+        modules = [
+          ../profiles/desktop.nix
+          ../modules/theming-environment.nix
+          {
+            # `compositor` still stated even though the profile is disabled -- see
+            # checks/file-manager.nix's own `disabled` fixture for the same choice: a consumer's
+            # real config would still be carrying it, disabled or not.
+            nixdesktop.desktop = {
+              enable = false;
+              compositor = "scroll";
+            };
+            nixpkgs.hostPlatform = pkgs.system;
+          }
+        ];
+      }).config.environment.etc
+        ? environment
+    );
 }

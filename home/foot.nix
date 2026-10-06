@@ -79,7 +79,16 @@ let
 
       regular = lib.mkOption {
         type = ansiColors;
-        example = [ "232627" "ed1515" "11d116" "f67400" "1d99f3" "9b59b6" "1abc9c" "fcfcfc" ];
+        example = [
+          "232627"
+          "ed1515"
+          "11d116"
+          "f67400"
+          "1d99f3"
+          "9b59b6"
+          "1abc9c"
+          "fcfcfc"
+        ];
         description = ''
           The eight basic ANSI colours, in palette order (black, red, green, yellow, blue,
           magenta, cyan, white). Rendered as `regular0` .. `regular7`.
@@ -88,7 +97,16 @@ let
 
       bright = lib.mkOption {
         type = ansiColors;
-        example = [ "7f8c8d" "c0392b" "1cdc9a" "fdbc4b" "3daee9" "8e44ad" "16a085" "ffffff" ];
+        example = [
+          "7f8c8d"
+          "c0392b"
+          "1cdc9a"
+          "fdbc4b"
+          "3daee9"
+          "8e44ad"
+          "16a085"
+          "ffffff"
+        ];
         description = ''
           The eight bright ANSI colours, in the same palette order as `regular`. Rendered as
           `bright0` .. `bright7`.
@@ -103,40 +121,64 @@ let
   breezeDark = {
     background = "141618";
     foreground = "fcfcfc";
-    regular = [ "232627" "ed1515" "11d116" "f67400" "1d99f3" "9b59b6" "1abc9c" "fcfcfc" ];
-    bright = [ "7f8c8d" "c0392b" "1cdc9a" "fdbc4b" "3daee9" "8e44ad" "16a085" "ffffff" ];
+    regular = [
+      "232627"
+      "ed1515"
+      "11d116"
+      "f67400"
+      "1d99f3"
+      "9b59b6"
+      "1abc9c"
+      "fcfcfc"
+    ];
+    bright = [
+      "7f8c8d"
+      "c0392b"
+      "1cdc9a"
+      "fdbc4b"
+      "3daee9"
+      "8e44ad"
+      "16a085"
+      "ffffff"
+    ];
   };
 
-  indexed = prefix: colors:
+  indexed =
+    prefix: colors:
     lib.listToAttrs (lib.imap0 (i: c: lib.nameValuePair "${prefix}${toString i}" c) colors);
 
-  paletteSection = palette:
-    { inherit (palette) background foreground; }
+  paletteSection =
+    palette:
+    {
+      inherit (palette) background foreground;
+    }
     // indexed "regular" palette.regular
     // indexed "bright" palette.bright;
 
   # Everything the typed options own, section by section. `settings` may extend these sections but
   # may not restate a key that appears here — see `restatedKeys` below and the header.
-  managedSections =
-    {
-      main = {
-        font = "${cfg.font}:size=${toString cfg.fontSize}";
-        dpi-aware = cfg.dpiAware;
-        pad = "${toString cfg.padding.horizontal}x${toString cfg.padding.vertical}";
-        initial-color-theme = cfg.colors.initialTheme;
-      };
-      scrollback.lines = cfg.scrollbackLines;
-      colors-dark = paletteSection cfg.colors.dark;
-    }
-    // lib.optionalAttrs (cfg.colors.light != null) {
-      colors-light = paletteSection cfg.colors.light;
+  managedSections = {
+    main = {
+      font = "${cfg.font}:size=${toString cfg.fontSize}";
+      dpi-aware = cfg.dpiAware;
+      pad = "${toString cfg.padding.horizontal}x${toString cfg.padding.vertical}";
+      initial-color-theme = cfg.colors.initialTheme;
     };
+    scrollback.lines = cfg.scrollbackLines;
+    colors-dark = paletteSection cfg.colors.dark;
+  }
+  // lib.optionalAttrs (cfg.colors.light != null) {
+    colors-light = paletteSection cfg.colors.light;
+  };
 
-  restatedKeys = lib.concatLists (lib.mapAttrsToList
-    (section: keys:
-      map (key: "${section}.${key}")
-        (lib.filter (key: (managedSections.${section} or { }) ? ${key}) (lib.attrNames keys)))
-    cfg.settings);
+  restatedKeys = lib.concatLists (
+    lib.mapAttrsToList (
+      section: keys:
+      map (key: "${section}.${key}") (
+        lib.filter (key: (managedSections.${section} or { }) ? ${key}) (lib.attrNames keys)
+      )
+    ) cfg.settings
+  );
 
   sections = lib.recursiveUpdate managedSections cfg.settings;
 
@@ -145,18 +187,22 @@ let
   # and a config file whose byte content changes with nothing else is a diff that costs a reader
   # time for no reason.
   sectionOrder =
-    lib.optional (sections ? main) "main"
-    ++ lib.filter (name: name != "main") (lib.attrNames sections);
+    lib.optional (sections ? main) "main" ++ lib.filter (name: name != "main") (lib.attrNames sections);
 
   # foot spells booleans `yes`/`no`. `toString` would emit `1` for true and the EMPTY STRING for
   # false — and foot rejects an empty value outright ("key/value pair has no value"), so the naive
   # stringification fails in both directions, one of them by writing a file foot refuses to read.
-  renderValue = value:
-    if value == true then "yes"
-    else if value == false then "no"
-    else toString value;
+  renderValue =
+    value:
+    if value == true then
+      "yes"
+    else if value == false then
+      "no"
+    else
+      toString value;
 
-  renderSection = section:
+  renderSection =
+    section:
     lib.concatStringsSep "\n" (
       [ "[${section}]" ]
       ++ lib.mapAttrsToList (key: value: "${key}=${renderValue value}") sections.${section}
@@ -254,7 +300,10 @@ in
       };
 
       initialTheme = lib.mkOption {
-        type = lib.types.enum [ "dark" "light" ];
+        type = lib.types.enum [
+          "dark"
+          "light"
+        ];
         default = "dark";
         description = ''
           `initial-color-theme`: which of the two palettes a new foot window starts with. Setting
@@ -265,12 +314,16 @@ in
     };
 
     settings = lib.mkOption {
-      type = lib.types.attrsOf (lib.types.attrsOf (lib.types.oneOf [
-        lib.types.str
-        lib.types.int
-        lib.types.float
-        lib.types.bool
-      ]));
+      type = lib.types.attrsOf (
+        lib.types.attrsOf (
+          lib.types.oneOf [
+            lib.types.str
+            lib.types.int
+            lib.types.float
+            lib.types.bool
+          ]
+        )
+      );
       default = { };
       example = {
         cursor.style = "beam";

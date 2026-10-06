@@ -24,7 +24,12 @@
 #    option's own doc and the README's startup-contract section. The sleep-1 startup-race guard
 #    waybar historically needed is baked straight into the command string below.
 #    programs.noctalia.systemd.enable is left off.
-{ lib, config, pkgs, ... }:
+{
+  lib,
+  config,
+  pkgs,
+  ...
+}:
 let
   cfg = config.nixdesktop.noctalia;
   eglVendorFix = "__EGL_VENDOR_LIBRARY_FILENAMES=${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
@@ -65,10 +70,21 @@ in
         {
           # Upstream's own default (example.toml) minus "network" when networkWidget = false --
           # not a redesign, just the same list with one entry conditionally dropped.
-          bar.main.end =
-            [ "media" "tray" "notifications" "clipboard" ]
-            ++ lib.optional cfg.networkWidget "network"
-            ++ [ "bluetooth" "volume" "brightness" "battery" "control-center" "session" ];
+          bar.main.end = [
+            "media"
+            "tray"
+            "notifications"
+            "clipboard"
+          ]
+          ++ lib.optional cfg.networkWidget "network"
+          ++ [
+            "bluetooth"
+            "volume"
+            "brightness"
+            "battery"
+            "control-center"
+            "session"
+          ];
         }
         cfg.settings
       ];

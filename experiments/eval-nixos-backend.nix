@@ -15,7 +15,9 @@
 # stub; both options already exist there.
 #
 #   nix-instantiate --eval --strict experiments/eval-nixos-backend.nix -A ok
-{ nixpkgs ? <nixpkgs> }:
+{
+  nixpkgs ? <nixpkgs>,
+}:
 let
   pkgs = import nixpkgs { };
   lib = pkgs.lib;
@@ -31,16 +33,34 @@ let
       default = { };
     };
     options.programs.thunar = {
-      enable = lib.mkOption { type = lib.types.bool; default = false; };
-      plugins = lib.mkOption { type = lib.types.listOf lib.types.package; default = [ ]; };
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+      };
+      plugins = lib.mkOption {
+        type = lib.types.listOf lib.types.package;
+        default = [ ];
+      };
     };
     options.services = {
-      gvfs.enable = lib.mkOption { type = lib.types.bool; default = false; };
-      tumbler.enable = lib.mkOption { type = lib.types.bool; default = false; };
-      keyd.enable = lib.mkOption { type = lib.types.bool; default = false; };
+      gvfs.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+      };
+      tumbler.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+      };
+      keyd.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+      };
     };
     options.xdg.portal = {
-      enable = lib.mkOption { type = lib.types.bool; default = false; };
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+      };
       extraPortals = lib.mkOption {
         type = lib.types.listOf lib.types.package;
         default = [ ];
@@ -104,18 +124,18 @@ rec {
   # its store path, so equality with the expected string here doubles as proof of that, and the
   # negative check confirms no Arch-style path snuck in some other way.
   polkitCommandIsStorePath =
-    roles.polkitAgents.soteria.command
-    == "${pkgs.soteria}/bin/soteria"
+    roles.polkitAgents.soteria.command == "${pkgs.soteria}/bin/soteria"
     && !lib.hasPrefix "/usr/lib/" roles.polkitAgents.soteria.command;
 
   # `portals = true` (the profile default) is handled explicitly through the real xdg.portal
   # option, not silently dropped and not smuggled into systemPackages.
   portalsWiredThroughXdgPortal =
     eval.config.xdg.portal.enable == true
-    && pnamesOf eval.config.xdg.portal.extraPortals == pnamesOf [
-      pkgs.xdg-desktop-portal-gnome
-      pkgs.xdg-desktop-portal-gtk
-    ];
+    &&
+      pnamesOf eval.config.xdg.portal.extraPortals == pnamesOf [
+        pkgs.xdg-desktop-portal-gnome
+        pkgs.xdg-desktop-portal-gtk
+      ];
 
   # A disabled backend must install nothing, same no-op contract as nixarch's: enabling this
   # module without a desktop profile present is harmless, not an evaluation error.
@@ -156,7 +176,7 @@ rec {
         ];
       };
     in
-      !(builtins.elem "hello" (pnamesOf extraEval.config.environment.systemPackages));
+    !(builtins.elem "hello" (pnamesOf extraEval.config.environment.systemPackages));
 
   ok =
     defaultsResolve

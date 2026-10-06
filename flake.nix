@@ -68,9 +68,19 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = { self, nixpkgs, nixhost, system-manager, home-manager }:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      nixhost,
+      system-manager,
+      home-manager,
+    }:
     let
-      forAllSystems = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
+      forAllSystems = nixpkgs.lib.genAttrs [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
 
       # `probeFact`/`collectProbes` closed over BEFORE the module system ever sees the result — see
       # the input comment above. The exported value is a plain module function taking the usual
@@ -96,9 +106,8 @@
       # already are, for the identical reason: a consumer importing `nixosModules.launcher` or
       # `systemManagerModules.launcher` sees an ordinary module function and never needs to know
       # this file exists, let alone that it is one file wearing two plane-specific hats.
-      launcherModuleFor = plane: import ./modules/launcher.nix
-        { inherit (nixhost.lib) probeFact collectProbes; }
-        plane;
+      launcherModuleFor =
+        plane: import ./modules/launcher.nix { inherit (nixhost.lib) probeFact collectProbes; } plane;
       launcherModuleNixos = launcherModuleFor "nixos";
       launcherModuleSystemManager = launcherModuleFor "system-manager";
     in
@@ -324,8 +333,11 @@
       # completely unproven without these: every one of them is assertions over derived arithmetic,
       # or — for `launcher` — a real rendered systemd unit, which is precisely the code that fails
       # quietly.
-      checks = forAllSystems (system:
-        let pkgs = nixpkgs.legacyPackages.${system}; in
+      checks = forAllSystems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+        in
         {
           idle-assembly = import ./checks/idle-assembly.nix { inherit pkgs home-manager; };
           # Same shape and same reasoning as idle-assembly above (a home-manager module `nix flake
@@ -404,7 +416,12 @@
           # not only `legacyPackages.${system}` -- and `system-manager.lib` is threaded through for
           # the mirror-image real-`makeSystemConfig` proof on the system-manager plane.
           launcher = import ./checks/launcher.nix {
-            inherit pkgs sessionModule nixpkgs system;
+            inherit
+              pkgs
+              sessionModule
+              nixpkgs
+              system
+              ;
             launcherModuleNixos = launcherModuleNixos;
             launcherModuleSystemManager = launcherModuleSystemManager;
             systemManagerLib = system-manager.lib;
@@ -417,8 +434,9 @@
             inherit pkgs;
             systemManagerLib = system-manager.lib;
           };
-        });
+        }
+      );
 
-      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixpkgs-fmt);
+      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-rfc-style);
     };
 }

@@ -36,19 +36,32 @@
 # wants recoloured icons runs `iconSyncCommand` from its own privileged plane, and must re-run it
 # after any nwg-dock upgrade, because the package will overwrite them. That is a real, permanent
 # fragility of nwg-dock and this module states it rather than hiding it.
-{ lib, pkgs, config, ... }:
+{
+  lib,
+  pkgs,
+  config,
+  ...
+}:
 let
   cfg = config.nixdesktop.nwgDock;
 
-  iconFiles = lib.mapAttrs'
-    (name: content: lib.nameValuePair "nwg-dock/images/${name}" { text = content; })
-    cfg.icons;
+  iconFiles = lib.mapAttrs' (
+    name: content: lib.nameValuePair "nwg-dock/images/${name}" { text = content; }
+  ) cfg.icons;
 
-  flag = name: value:
-    if value == null then [ ]
-    else if value == true then [ name ]
-    else if value == false then [ ]
-    else [ name (toString value) ];
+  flag =
+    name: value:
+    if value == null then
+      [ ]
+    else if value == true then
+      [ name ]
+    else if value == false then
+      [ ]
+    else
+      [
+        name
+        (toString value)
+      ];
 
   argv = lib.concatLists [
     [ cfg.package ]
@@ -167,7 +180,11 @@ in
     };
 
     position = lib.mkOption {
-      type = lib.types.enum [ "bottom" "top" "left" ];
+      type = lib.types.enum [
+        "bottom"
+        "top"
+        "left"
+      ];
       default = "bottom";
       description = "`-p`: which screen edge the dock lives on.";
     };
@@ -196,7 +213,10 @@ in
     };
 
     launcherPosition = lib.mkOption {
-      type = lib.types.enum [ "start" "end" ];
+      type = lib.types.enum [
+        "start"
+        "end"
+      ];
       default = "end";
       description = "`-lp`: which end of the dock the launcher button sits at.";
     };
@@ -223,7 +243,13 @@ in
     };
 
     layer = lib.mkOption {
-      type = lib.types.nullOr (lib.types.enum [ "overlay" "top" "bottom" ]);
+      type = lib.types.nullOr (
+        lib.types.enum [
+          "overlay"
+          "top"
+          "bottom"
+        ]
+      );
       default = null;
       description = "`-l`: layer-shell layer. `null` leaves nwg-dock's own default (overlay).";
     };
@@ -231,7 +257,10 @@ in
     extraArgs = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
-      example = [ "-g" "foot Alacritty" ];
+      example = [
+        "-g"
+        "foot Alacritty"
+      ];
       description = "Any further nwg-dock flags, appended verbatim.";
     };
 

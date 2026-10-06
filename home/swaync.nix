@@ -36,7 +36,13 @@ in
       example = {
         positionX = "right";
         positionY = "top";
-        widgets = [ "title" "buttons-grid" "volume" "dnd" "notifications" ];
+        widgets = [
+          "title"
+          "buttons-grid"
+          "volume"
+          "dnd"
+          "notifications"
+        ];
       };
       description = ''
         The whole of ~/.config/swaync/config.json, as an attrset, serialised to JSON verbatim.

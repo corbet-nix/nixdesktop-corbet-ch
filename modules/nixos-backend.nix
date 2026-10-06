@@ -19,7 +19,12 @@
 #
 # IMPORT ORDER: this module reads an option that nixdesktop's own profile declares, so both must be
 # in the same evaluation. Import `nixdesktop.nixosModules.desktop` alongside it.
-{ lib, config, pkgs, ... }:
+{
+  lib,
+  config,
+  pkgs,
+  ...
+}:
 let
   cfg = config.nixdesktop.nixosBackend;
   roles = import ../lib/nixos-roles.nix { inherit lib pkgs; };

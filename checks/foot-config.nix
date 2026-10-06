@@ -18,7 +18,10 @@
 # The ini is parsed back here by a SECOND, independent implementation rather than by reusing the
 # module's own renderer, so that a check can disagree with the module. Reusing it would only prove
 # the renderer agrees with itself.
-{ pkgs, lib ? pkgs.lib }:
+{
+  pkgs,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
   inherit (support) countMatching report;
@@ -31,16 +34,36 @@ let
         type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
         default = { };
       };
-      assertions = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      warnings = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
+      assertions = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      warnings = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
     };
   };
 
-  evalFoot = footCfg: (lib.evalModules {
-    modules = [ stubs ../home/foot.nix { nixdesktop.foot = footCfg; } ];
-  }).config;
+  evalFoot =
+    footCfg:
+    (lib.evalModules {
+      modules = [
+        stubs
+        ../home/foot.nix
+        { nixdesktop.foot = footCfg; }
+      ];
+    }).config;
 
-  evalWith = settings: evalFoot ({ enable = true; font = fixtureFont; } // settings);
+  evalWith =
+    settings:
+    evalFoot (
+      {
+        enable = true;
+        font = fixtureFont;
+      }
+      // settings
+    );
 
   # Forces what the module PRODUCES, because a rejected type throws out of the module system
   # rather than landing in `assertions` -- nothing in `firedMessages` can see those at all.
@@ -49,43 +72,53 @@ let
   # `config.nixdesktop.foot.font` is itself part of that tree, and a mandatory option throws when
   # something READS it. Forcing the tree wholesale would therefore report a disabled module as an
   # error, erasing the exact distinction these fixtures exist to draw.
-  throwsFor = footCfg:
-    let cfg = evalFoot footCfg; in
-      !(builtins.tryEval (builtins.deepSeq [ cfg.xdg.configFile cfg.assertions ] true)).success;
+  throwsFor =
+    footCfg:
+    let
+      cfg = evalFoot footCfg;
+    in
+    !(builtins.tryEval (builtins.deepSeq [ cfg.xdg.configFile cfg.assertions ] true)).success;
 
-  firedFor = settings:
-    map (a: a.message) (lib.filter (a: !a.assertion) (evalWith settings).assertions);
+  firedFor =
+    settings: map (a: a.message) (lib.filter (a: !a.assertion) (evalWith settings).assertions);
 
   iniOf = settings: (evalWith settings).xdg.configFile."foot/foot.ini".text;
 
   # ── AN INDEPENDENT INI READER ────────────────────────────────────────────────────────────────
-  contentLines = text:
-    lib.filter (l: l != "" && !(lib.hasPrefix "#" l)) (lib.splitString "\n" text);
+  contentLines = text: lib.filter (l: l != "" && !(lib.hasPrefix "#" l)) (lib.splitString "\n" text);
 
   headerName = line: lib.removeSuffix "]" (lib.removePrefix "[" line);
 
   # The section headers in the order they appear -- a separate claim from what is IN them, and the
   # only one that can catch a file whose keys are all correct and all in the wrong place.
-  sectionOrderOf = text:
-    map headerName (lib.filter (lib.hasPrefix "[") (contentLines text));
+  sectionOrderOf = text: map headerName (lib.filter (lib.hasPrefix "[") (contentLines text));
 
-  parseIni = text:
+  parseIni =
+    text:
     let
-      step = acc: line:
-        if lib.hasPrefix "[" line then acc // { current = headerName line; }
+      step =
+        acc: line:
+        if lib.hasPrefix "[" line then
+          acc // { current = headerName line; }
         else
           let
             parts = lib.splitString "=" line;
             key = lib.head parts;
             value = lib.concatStringsSep "=" (lib.tail parts);
           in
-          acc // {
+          acc
+          // {
             sections = acc.sections // {
-              ${acc.current} = (acc.sections.${acc.current} or { }) // { ${key} = value; };
+              ${acc.current} = (acc.sections.${acc.current} or { }) // {
+                ${key} = value;
+              };
             };
           };
     in
-    (lib.foldl' step { current = ""; sections = { }; } (contentLines text)).sections;
+    (lib.foldl' step {
+      current = "";
+      sections = { };
+    } (contentLines text)).sections;
 
   sectionsOf = settings: parseIni (iniOf settings);
 
@@ -99,18 +132,41 @@ let
   markedPalette = {
     background = "0b0b0b";
     foreground = "0f0f0f";
-    regular = [ "a00000" "a10000" "a20000" "a30000" "a40000" "a50000" "a60000" "a70000" ];
-    bright = [ "b00000" "b10000" "b20000" "b30000" "b40000" "b50000" "b60000" "b70000" ];
+    regular = [
+      "a00000"
+      "a10000"
+      "a20000"
+      "a30000"
+      "a40000"
+      "a50000"
+      "a60000"
+      "a70000"
+    ];
+    bright = [
+      "b00000"
+      "b10000"
+      "b20000"
+      "b30000"
+      "b40000"
+      "b50000"
+      "b60000"
+      "b70000"
+    ];
   };
 
-  lightPalette = markedPalette // { background = "fafafa"; };
+  lightPalette = markedPalette // {
+    background = "fafafa";
+  };
 
   defaults = sectionsOf { };
 
   configured = sectionsOf {
     fontSize = 10;
     dpiAware = true;
-    padding = { horizontal = 8; vertical = 6; };
+    padding = {
+      horizontal = 8;
+      vertical = 6;
+    };
     scrollbackLines = 10000;
     colors.dark = markedPalette;
   };
@@ -136,9 +192,17 @@ let
     "the rendered ini opens with [main], the section foot treats as its section-less keys" =
       lib.head (sectionOrderOf (iniOf { })) == "main";
     "a default render emits exactly main, colors-dark and scrollback -- no light section" =
-      lib.sort (a: b: a < b) (sectionOrderOf (iniOf { })) == [ "colors-dark" "main" "scrollback" ];
+      lib.sort (a: b: a < b) (sectionOrderOf (iniOf { })) == [
+        "colors-dark"
+        "main"
+        "scrollback"
+      ];
     "no [colors] section is ever emitted -- foot deprecated that spelling in favour of [colors-dark]" =
-      !(lib.elem "colors" (sectionOrderOf (iniOf { colors.dark = markedPalette; })));
+      !(lib.elem "colors" (
+        sectionOrderOf (iniOf {
+          colors.dark = markedPalette;
+        })
+      ));
     "colors-light appears only once a light palette exists" =
       !(defaults ? "colors-light") && withLight ? "colors-light";
 
@@ -149,14 +213,11 @@ let
       defaults.main.font == "${fixtureFont}:size=8";
 
     # ── BOOLEANS ARE RE-SPELLED, NOT STRINGIFIED ─────────────────────────────────────────────
-    "dpiAware = true renders foot's yes, not true or 1" =
-      configured.main.dpi-aware == "yes";
-    "dpiAware = false renders foot's no" =
-      defaults.main.dpi-aware == "no";
+    "dpiAware = true renders foot's yes, not true or 1" = configured.main.dpi-aware == "yes";
+    "dpiAware = false renders foot's no" = defaults.main.dpi-aware == "no";
 
     # ── GEOMETRY AND SCROLLBACK LAND IN THE RIGHT KEYS AND SECTIONS ──────────────────────────
-    "padding renders as foot's XxY pair, horizontal first" =
-      configured.main.pad == "8x6";
+    "padding renders as foot's XxY pair, horizontal first" = configured.main.pad == "8x6";
     "scrollback lines land in [scrollback], not in [main]" =
       configured.scrollback.lines == "10000" && !(configured.main ? lines);
 
@@ -168,78 +229,80 @@ let
     "the palette renders exactly 18 keys -- 16 indexed, plus background and foreground" =
       lib.length (lib.attrNames configured."colors-dark") == 18;
     "background and foreground are not indexed" =
-      configured."colors-dark".background == "0b0b0b"
-      && configured."colors-dark".foreground == "0f0f0f";
+      configured."colors-dark".background == "0b0b0b" && configured."colors-dark".foreground == "0f0f0f";
     "a light palette renders into colors-dark's mirror image, not over it" =
-      withLight."colors-light".background == "fafafa"
-      && withLight."colors-dark".background == "0b0b0b";
+      withLight."colors-light".background == "fafafa" && withLight."colors-dark".background == "0b0b0b";
     "the default palette is Breeze Dark, and it is a value like any other" =
       defaults."colors-dark".background == "141618" && defaults."colors-dark".regular4 == "1d99f3";
 
     # ── A PALETTE IS DEFINED WHOLESALE ───────────────────────────────────────────────────────
-    "stating half a palette is an evaluation error, not a silent blend of two" =
-      throwsFor { enable = true; font = fixtureFont; colors.dark.background = "000000"; };
-    "seven ANSI colours is an evaluation error, not a file missing regular7" =
-      throwsFor {
-        enable = true;
-        font = fixtureFont;
-        colors.dark = markedPalette // { regular = lib.take 7 markedPalette.regular; };
+    "stating half a palette is an evaluation error, not a silent blend of two" = throwsFor {
+      enable = true;
+      font = fixtureFont;
+      colors.dark.background = "000000";
+    };
+    "seven ANSI colours is an evaluation error, not a file missing regular7" = throwsFor {
+      enable = true;
+      font = fixtureFont;
+      colors.dark = markedPalette // {
+        regular = lib.take 7 markedPalette.regular;
       };
-    "a colour foot would reject is an evaluation error -- no leading hash" =
-      throwsFor {
-        enable = true;
-        font = fixtureFont;
-        colors.dark = markedPalette // { background = "#0b0b0b"; };
+    };
+    "a colour foot would reject is an evaluation error -- no leading hash" = throwsFor {
+      enable = true;
+      font = fixtureFont;
+      colors.dark = markedPalette // {
+        background = "#0b0b0b";
       };
-    "...and no alpha component either" =
-      throwsFor {
-        enable = true;
-        font = fixtureFont;
-        colors.dark = markedPalette // { background = "ff0b0b0b"; };
+    };
+    "...and no alpha component either" = throwsFor {
+      enable = true;
+      font = fixtureFont;
+      colors.dark = markedPalette // {
+        background = "ff0b0b0b";
       };
+    };
 
     # ── `settings` EXTENDS SECTIONS BUT MAY NOT RESTATE A MANAGED KEY ────────────────────────
     "settings can add a key to a section the typed options already write" =
       extended."colors-dark".dim0 == "010101" && extended."colors-dark".regular0 == "232627";
-    "settings can open a section this module models nothing in" =
-      extended.cursor.style == "beam";
+    "settings can open a section this module models nothing in" = extended.cursor.style == "beam";
     "extending a managed section trips no restatement assertion" =
-      countMatching "restates"
-        (firedFor {
-          settings."colors-dark".dim0 = "010101";
-        }) == 0;
+      countMatching "restates" (firedFor {
+        settings."colors-dark".dim0 = "010101";
+      }) == 0;
     "restating a managed key trips exactly one assertion" =
-      countMatching "restates" (firedFor { settings.main.font = "Other Mono"; }) == 1;
+      countMatching "restates" (firedFor {
+        settings.main.font = "Other Mono";
+      }) == 1;
     "...and that assertion names the offending section and key" =
-      countMatching "main.font" (firedFor { settings.main.font = "Other Mono"; }) == 1;
+      countMatching "main.font" (firedFor {
+        settings.main.font = "Other Mono";
+      }) == 1;
     "restating an indexed palette key counts too -- it is derived, not typed by hand" =
-      countMatching "colors-dark.regular0"
-        (firedFor {
-          settings."colors-dark".regular0 = "010101";
-        }) == 1;
+      countMatching "colors-dark.regular0" (firedFor {
+        settings."colors-dark".regular0 = "010101";
+      }) == 1;
 
     # ── A LIGHT INITIAL THEME NEEDS A LIGHT PALETTE ──────────────────────────────────────────
     "initial-color-theme renders whichever theme was asked for" =
-      defaults.main.initial-color-theme == "dark"
-      && withLight.main.initial-color-theme == "light";
+      defaults.main.initial-color-theme == "dark" && withLight.main.initial-color-theme == "light";
     "initialTheme = light with no light palette trips exactly one assertion" =
-      countMatching "colors-light" (firedFor { colors.initialTheme = "light"; }) == 1;
+      countMatching "colors-light" (firedFor {
+        colors.initialTheme = "light";
+      }) == 1;
     "initialTheme = light with a light palette trips none" =
-      countMatching "colors-light"
-        (firedFor {
-          colors.initialTheme = "light";
-          colors.light = lightPalette;
-        }) == 0;
-    "a default configuration trips nothing at all" =
-      firedFor { } == [ ];
+      countMatching "colors-light" (firedFor {
+        colors.initialTheme = "light";
+        colors.light = lightPalette;
+      }) == 0;
+    "a default configuration trips nothing at all" = firedFor { } == [ ];
 
     # ── DISABLED IS INERT, AND DOES NOT PUNISH THE UNSET MANDATORY OPTION ────────────────────
-    "disabled writes no foot.ini" =
-      !(disabled.xdg.configFile ? "foot/foot.ini");
+    "disabled writes no foot.ini" = !(disabled.xdg.configFile ? "foot/foot.ini");
     "disabled evaluates even though font -- mandatory when enabled -- was never set" =
       !(throwsFor { enable = false; });
-    "enabling without a font is an evaluation error naming the option" =
-      throwsFor { enable = true; };
+    "enabling without a font is an evaluation error naming the option" = throwsFor { enable = true; };
   };
 in
 report "foot-config" results

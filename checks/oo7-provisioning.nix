@@ -25,7 +25,10 @@
 # built content directly would need `--impure`/`allow-import-from-derivation`, a flag this repo has
 # no standing reason to require of `nix flake check --all-systems`. `renderedScript` sidesteps that
 # by being pure text the module already had to compute anyway, at zero extra cost.
-{ pkgs, lib ? pkgs.lib }:
+{
+  pkgs,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
   inherit (support) report;
@@ -39,8 +42,14 @@ let
   # keep this file self-contained beats introducing a cross-check-file dependency neither needs.
   systemHostStubNixos = { ... }: {
     options = {
-      systemd.services = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
-      systemd.user.services = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+      systemd.services = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      systemd.user.services = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
     };
   };
 
@@ -50,7 +59,10 @@ let
   # export it under `nixosModules` only.
   systemHostStubSystemManager = { ... }: {
     options = {
-      systemd.services = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+      systemd.services = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
     };
   };
 
@@ -63,23 +75,40 @@ let
   # `evalThrowsWithPkgs` (mirroring `support.evalThrows` exactly, plus `specialArgs`) rather than
   # silently reaching for the pkgs-less versions and getting an unrelated "attribute pkgs missing"
   # error instead of the real assertion this file is trying to prove.
-  evalWithNixos = modules: (lib.evalModules {
-    modules = [ support.hostStub systemHostStubNixos credentialModule bootstrapModule ] ++ modules;
-    specialArgs = { inherit pkgs; };
-  }).config;
+  evalWithNixos =
+    modules:
+    (lib.evalModules {
+      modules = [
+        support.hostStub
+        systemHostStubNixos
+        credentialModule
+        bootstrapModule
+      ]
+      ++ modules;
+      specialArgs = { inherit pkgs; };
+    }).config;
 
-  evalCredentialOnSystemManager = modules: (lib.evalModules {
-    modules = [ support.hostStub systemHostStubSystemManager credentialModule ] ++ modules;
-    specialArgs = { inherit pkgs; };
-  }).config;
+  evalCredentialOnSystemManager =
+    modules:
+    (lib.evalModules {
+      modules = [
+        support.hostStub
+        systemHostStubSystemManager
+        credentialModule
+      ]
+      ++ modules;
+      specialArgs = { inherit pkgs; };
+    }).config;
 
-  evalThrowsWithPkgs = modules:
-    !(builtins.tryEval (builtins.deepSeq
-      ((lib.evalModules {
+  evalThrowsWithPkgs =
+    modules:
+    !(builtins.tryEval (
+      builtins.deepSeq ((lib.evalModules {
         modules = [ support.hostStub ] ++ modules;
         specialArgs = { inherit pkgs; };
-      }).config)
-      true)).success;
+      }).config
+      ) true
+    )).success;
 
   # ── CREDENTIAL fixtures ──────────────────────────────────────────────────────────────────────
   credentialPath = "/home/alice/.config/credstore.encrypted/oo7.keyring-encryption-password";
@@ -99,7 +128,13 @@ let
   # independently of `enable` (a consumer staging values ahead of flipping the switch), distinct
   # from `credDisabledCfg` below (nothing configured at all, the true rest state).
   credConfiguredButDisabledCfg = evalWithNixos [
-    { nixdesktop.oo7.credential = { enable = false; user = "alice"; path = credentialPath; }; }
+    {
+      nixdesktop.oo7.credential = {
+        enable = false;
+        user = "alice";
+        path = credentialPath;
+      };
+    }
   ];
 
   credDisabledCfg = evalWithNixos [ ];
@@ -155,8 +190,7 @@ let
     "credential script: strips the trailing newline base64 leaves behind" =
       lib.hasInfix "tr -d '\\n'" credCfgNixos.nixdesktop.oo7.credential.renderedScript;
     "credential script: encrypts --user --uid=, never the plain host-key form" =
-      lib.hasInfix ''systemd-creds encrypt --user --uid="$uid" --with-key=host''
-        credCfgNixos.nixdesktop.oo7.credential.renderedScript;
+      lib.hasInfix ''systemd-creds encrypt --user --uid="$uid" --with-key=host'' credCfgNixos.nixdesktop.oo7.credential.renderedScript;
     "credential script: --with-key=host, never --with-key=tpm2 as an actual flag" =
       lib.hasInfix "--with-key=host" credCfgNixos.nixdesktop.oo7.credential.renderedScript
       # The script's own comments legitimately SAY "tpm2" (explaining the rejection, for anyone
@@ -170,11 +204,13 @@ let
       lib.hasInfix "chown alice:alice" credCfgNixos.nixdesktop.oo7.credential.renderedScript;
     "credential script is IDENTICAL text on both planes -- one mechanism, not two copies" =
       credCfgNixos.nixdesktop.oo7.credential.renderedScript
-        == credCfgSystemManager.nixdesktop.oo7.credential.renderedScript;
+      == credCfgSystemManager.nixdesktop.oo7.credential.renderedScript;
 
     # ═══ CREDENTIAL: the shared PATH unifies both planes without a Nix-level branch ═══════════
     "credential: Environment=PATH names BOTH planes' canonical bin dirs in one value" =
-      let env = credCfgNixos.systemd.services.${credService}.serviceConfig.Environment; in
+      let
+        env = credCfgNixos.systemd.services.${credService}.serviceConfig.Environment;
+      in
       lib.hasInfix "/run/current-system/sw/bin" env && lib.hasInfix "/usr/bin" env;
 
     # ═══ CREDENTIAL: disabled renders nothing, and mandatory options are truly mandatory ═══════
@@ -185,32 +221,50 @@ let
       && lib.hasInfix credentialPath credConfiguredButDisabledCfg.nixdesktop.oo7.credential.renderedScript;
     "credential: still renders no service while enable=false, even with user/path set" =
       !(credConfiguredButDisabledCfg.systemd.services ? ${credService});
-    "credential: enable=true with no `user` set throws (mandatory, no default)" =
-      evalThrowsWithPkgs [ credentialModule systemHostStubNixos { nixdesktop.oo7.credential = { enable = true; path = credentialPath; }; } ];
-    "credential: enable=true with no `path` set throws (mandatory, no default)" =
-      evalThrowsWithPkgs [ credentialModule systemHostStubNixos { nixdesktop.oo7.credential = { enable = true; user = "alice"; }; } ];
+    "credential: enable=true with no `user` set throws (mandatory, no default)" = evalThrowsWithPkgs [
+      credentialModule
+      systemHostStubNixos
+      {
+        nixdesktop.oo7.credential = {
+          enable = true;
+          path = credentialPath;
+        };
+      }
+    ];
+    "credential: enable=true with no `path` set throws (mandatory, no default)" = evalThrowsWithPkgs [
+      credentialModule
+      systemHostStubNixos
+      {
+        nixdesktop.oo7.credential = {
+          enable = true;
+          user = "alice";
+        };
+      }
+    ];
 
     # ═══ BOOTSTRAP: renders on NixOS, ordered strictly before the daemon ═══════════════════════
     "bootstrap: renders systemd.user.services.oo7-keyring-bootstrap" =
       bootCfg.systemd.user.services ? "oo7-keyring-bootstrap";
     "bootstrap: ConditionPathExists negates the configured keyring path" =
-      bootCfg.systemd.user.services."oo7-keyring-bootstrap".unitConfig.ConditionPathExists == "!${keyringPath}";
+      bootCfg.systemd.user.services."oo7-keyring-bootstrap".unitConfig.ConditionPathExists
+      == "!${keyringPath}";
     "bootstrap: Type=oneshot, RemainAfterExit=true (a gate, not a daemon)" =
       bootCfg.systemd.user.services."oo7-keyring-bootstrap".serviceConfig.Type == "oneshot"
       && bootCfg.systemd.user.services."oo7-keyring-bootstrap".serviceConfig.RemainAfterExit == true;
     "bootstrap: LoadCredentialEncrypted reuses the SAME credential name+path, not a second copy" =
       bootCfg.systemd.user.services."oo7-keyring-bootstrap".serviceConfig.LoadCredentialEncrypted
-        == [ "oo7.keyring-encryption-password:${credentialPath}" ];
+      == [ "oo7.keyring-encryption-password:${credentialPath}" ];
 
     "bootstrap script: gates on the keyring FILE, creates the parent dir, calls oo7-cli repair" =
-      let s = bootCfg.nixdesktop.oo7.keyringBootstrap.renderedScript; in
+      let
+        s = bootCfg.nixdesktop.oo7.keyringBootstrap.renderedScript;
+      in
       lib.hasInfix "install -d -m 0700" s
       && lib.hasInfix keyringPath s
       && lib.hasInfix oo7CliCommand s
       && lib.hasInfix "repair" s;
     "bootstrap script: reads the password from $CREDENTIALS_DIRECTORY, never a literal secret" =
-      lib.hasInfix ''$CREDENTIALS_DIRECTORY/oo7.keyring-encryption-password''
-        bootCfg.nixdesktop.oo7.keyringBootstrap.renderedScript;
+      lib.hasInfix "$CREDENTIALS_DIRECTORY/oo7.keyring-encryption-password" bootCfg.nixdesktop.oo7.keyringBootstrap.renderedScript;
 
     "bootstrap: wires wants+after onto the DEFAULT daemon unit name (oo7-daemon, nixpkgs' own)" =
       bootCfg.systemd.user.services."oo7-daemon".wants == [ "oo7-keyring-bootstrap.service" ]
@@ -223,17 +277,28 @@ let
       !(bootDisabledCfg.systemd.user.services ? "oo7-keyring-bootstrap")
       && !(bootDisabledCfg.systemd.user.services ? "oo7-daemon");
 
-    "bootstrap: enable=true with no keyringPath throws (mandatory, no default)" =
-      evalThrowsWithPkgs [
-        bootstrapModule
-        systemHostStubNixos
-        { nixdesktop.oo7.keyringBootstrap = { enable = true; oo7CliCommand = oo7CliCommand; credentialPath = credentialPath; }; }
-      ];
+    "bootstrap: enable=true with no keyringPath throws (mandatory, no default)" = evalThrowsWithPkgs [
+      bootstrapModule
+      systemHostStubNixos
+      {
+        nixdesktop.oo7.keyringBootstrap = {
+          enable = true;
+          oo7CliCommand = oo7CliCommand;
+          credentialPath = credentialPath;
+        };
+      }
+    ];
     "bootstrap: enable=true with no oo7CliCommand throws (mandatory, no default -- NAME NO DISTRO PACKAGES)" =
       evalThrowsWithPkgs [
         bootstrapModule
         systemHostStubNixos
-        { nixdesktop.oo7.keyringBootstrap = { enable = true; inherit keyringPath; credentialPath = credentialPath; }; }
+        {
+          nixdesktop.oo7.keyringBootstrap = {
+            enable = true;
+            inherit keyringPath;
+            credentialPath = credentialPath;
+          };
+        }
       ];
 
     # ═══ THE ARCHITECTURE DECISION ITSELF, WITH TEETH ══════════════════════════════════════════
@@ -244,7 +309,11 @@ let
     # option for this module to write into at all -- exactly why it is exported under
     # `nixosModules` only and never `systemManagerModules`.
     "bootstrap module THROWS when composed against a system-manager-shaped host (no systemd.user.services exists)" =
-      evalThrowsWithPkgs [ bootstrapModule systemHostStubSystemManager bootstrapEnabled ];
+      evalThrowsWithPkgs [
+        bootstrapModule
+        systemHostStubSystemManager
+        bootstrapEnabled
+      ];
     # The credential module, by contrast, must NOT trip the identical stub -- the positive half of
     # the same proof: it never touches `systemd.user.services` at all, which is exactly why IT
     # (unlike bootstrap) is exported to both planes.

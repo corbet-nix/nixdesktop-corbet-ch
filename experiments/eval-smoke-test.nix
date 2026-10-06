@@ -8,7 +8,9 @@
 # evaluation is both sufficient and far cheaper than instantiating a whole system.
 #
 #   nix-instantiate --eval --strict experiments/eval-smoke-test.nix -A want
-{ nixpkgs ? <nixpkgs> }:
+{
+  nixpkgs ? <nixpkgs>,
+}:
 let
   lib = (import nixpkgs { }).lib;
 
@@ -45,20 +47,21 @@ in
   # The compositor remains a neutral host fact but is not a package role. Its integration owns
   # runtime materialization, so leaking it into `want` would make an old platform backend install
   # a second compositor independently.
-  compositorStaysOutOfWant = !(want ? compositor)
-    && eval.config.nixdesktop.desktop.compositor == "niri";
+  compositorStaysOutOfWant =
+    !(want ? compositor) && eval.config.nixdesktop.desktop.compositor == "niri";
 
   # Consumer overrides actually reach `want` -- the whole contract with a backend.
   overridesApply =
-    want.fileManager == "nautilus"
-    && want.osd == "swayosd"
-    && want.extraComponents == [ "blueman" ];
+    want.fileManager == "nautilus" && want.osd == "swayosd" && want.extraComponents == [ "blueman" ];
 
   # Disabled profile must publish nothing, so a backend can key off an empty attrset.
   disabledIsEmpty =
     let
       off = lib.evalModules {
-        modules = [ ../profiles/desktop.nix { nixdesktop.desktop.enable = false; } ];
+        modules = [
+          ../profiles/desktop.nix
+          { nixdesktop.desktop.enable = false; }
+        ];
       };
     in
     off.config.nixdesktop.want == { };

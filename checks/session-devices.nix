@@ -10,10 +10,20 @@
 # it says nothing about it anywhere. An EMPTY denied list looks exactly like "nothing to deny",
 # which is why the rename decoys at the bottom of this file exist: a renamed leaf on nixhost's
 # side would empty both lists silently, and the whole point of `lib.probeFact` is that it does not.
-{ pkgs, sessionModule, lib ? pkgs.lib }:
+{
+  pkgs,
+  sessionModule,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
-  inherit (support) evalWith firedMessages matching countMatching report;
+  inherit (support)
+    evalWith
+    firedMessages
+    matching
+    countMatching
+    report
+    ;
   inherit (lib) types mkOption;
 
   # ── STAND-IN nixhost, NOT THE REAL ONE ──────────────────────────────────────────────────────
@@ -33,12 +43,18 @@ let
   envSubmodule = { ... }: {
     options = {
       resources.gpu = mkOption {
-        type = types.attrsOf (types.submodule {
-          options.access = mkOption {
-            type = types.enum [ "none" "shared" "exclusive" ];
-            default = "none";
-          };
-        });
+        type = types.attrsOf (
+          types.submodule {
+            options.access = mkOption {
+              type = types.enum [
+                "none"
+                "shared"
+                "exclusive"
+              ];
+              default = "none";
+            };
+          }
+        );
         default = { };
       };
       environments = mkOption {
@@ -50,8 +66,14 @@ let
 
   nixhostStub = { ... }: {
     options.nixhost = {
-      resources.gpu = mkOption { type = types.attrsOf types.anything; default = { }; };
-      environments = mkOption { type = types.attrsOf (types.submodule envSubmodule); default = { }; };
+      resources.gpu = mkOption {
+        type = types.attrsOf types.anything;
+        default = { };
+      };
+      environments = mkOption {
+        type = types.attrsOf (types.submodule envSubmodule);
+        default = { };
+      };
     };
   };
 
@@ -66,7 +88,10 @@ let
   # nixdisplay` true, so probeFact reports state "resolved" and the missing-layout assertion the two
   # tests below exercise can fire.
   nixdisplayStub = { ... }: {
-    options.nixdisplay.layouts = mkOption { type = types.attrsOf types.anything; default = { }; };
+    options.nixdisplay.layouts = mkOption {
+      type = types.attrsOf types.anything;
+      default = { };
+    };
   };
 
   # ── THE RENAME DECOYS ───────────────────────────────────────────────────────────────────────
@@ -78,15 +103,27 @@ let
   # test can attribute it.
   environmentsRenamedStub = { ... }: {
     options.nixhost = {
-      resources.gpu = mkOption { type = types.attrsOf types.anything; default = { }; };
-      workloads = mkOption { type = types.attrsOf types.anything; default = { }; };
+      resources.gpu = mkOption {
+        type = types.attrsOf types.anything;
+        default = { };
+      };
+      workloads = mkOption {
+        type = types.attrsOf types.anything;
+        default = { };
+      };
     };
   };
 
   inventoryRenamedStub = { ... }: {
     options.nixhost = {
-      resources.gpus = mkOption { type = types.attrsOf types.anything; default = { }; };
-      environments = mkOption { type = types.attrsOf (types.submodule envSubmodule); default = { }; };
+      resources.gpus = mkOption {
+        type = types.attrsOf types.anything;
+        default = { };
+      };
+      environments = mkOption {
+        type = types.attrsOf (types.submodule envSubmodule);
+        default = { };
+      };
     };
   };
 
@@ -94,31 +131,67 @@ let
 
   # A representative shape: three DRM devices declared, primary forbidden the RX 6800 outright and
   # owning the BMC framebuffer exclusively.
-  estateInventory = { amd = { }; ast = { }; evdi = { }; };
-  primaryClaim = { amd.access = "none"; ast.access = "exclusive"; };
+  estateInventory = {
+    amd = { };
+    ast = { };
+    evdi = { };
+  };
+  primaryClaim = {
+    amd.access = "none";
+    ast.access = "exclusive";
+  };
 
-  evalSessions = { host ? [ ], sessions }:
-    evalWith (host ++ [ sessionModule { nixdesktop.sessions = sessions; } ]);
+  evalSessions =
+    {
+      host ? [ ],
+      sessions,
+    }:
+    evalWith (
+      host
+      ++ [
+        sessionModule
+        { nixdesktop.sessions = sessions; }
+      ]
+    );
 
-  withNixhost = { inventory ? { }, environments ? { }, sessions }:
+  withNixhost =
+    {
+      inventory ? { },
+      environments ? { },
+      sessions,
+    }:
     evalSessions {
-      host = [ nixhostStub { nixhost = { resources.gpu = inventory; inherit environments; }; } ];
+      host = [
+        nixhostStub
+        {
+          nixhost = {
+            resources.gpu = inventory;
+            inherit environments;
+          };
+        }
+      ];
       inherit sessions;
     };
 
-  seated = extra: {
-    compositor = "scroll";
-    user = "alice";
-    delivery = "seated";
-    renderer = "software";
-  } // extra;
+  seated =
+    extra:
+    {
+      compositor = "scroll";
+      user = "alice";
+      delivery = "seated";
+      renderer = "software";
+    }
+    // extra;
 
-  headless = extra: {
-    compositor = "scroll";
-    user = "alice";
-    delivery = "headless";
-    renderer = "software";
-  } // extra;
+  headless =
+    extra:
+    {
+      compositor = "scroll";
+      user = "alice";
+      delivery = "headless";
+      renderer = "software";
+    }
+    // extra;
 
   primary = withNixhost {
     inventory = estateInventory;
@@ -132,7 +205,10 @@ let
   primaryVtBacked = withNixhost {
     inventory = estateInventory;
     environments.primary.resources.gpu = primaryClaim;
-    sessions.desk = seated { environment = "primary"; vt = 1; };
+    sessions.desk = seated {
+      environment = "primary";
+      vt = 1;
+    };
   };
 
   # A headless session naming a VT it has no seat to own -- see the assertion this fixture trips
@@ -147,12 +223,25 @@ let
     environments.primary.resources.gpu = primaryClaim;
     sessions.desk = seated {
       environment = "primary";
-      virtualOutputs = [ { width = 1920; height = 1080; } { width = 2560; height = 1440; } ];
+      virtualOutputs = [
+        {
+          width = 1920;
+          height = 1080;
+        }
+        {
+          width = 2560;
+          height = 1440;
+        }
+      ];
     };
   };
 
   ordering = withNixhost {
-    inventory = { alpha = { }; omega = { }; zulu = { }; };
+    inventory = {
+      alpha = { };
+      omega = { };
+      zulu = { };
+    };
     environments.mixed.resources.gpu = {
       alpha.access = "shared";
       omega.access = "shared";
@@ -163,7 +252,9 @@ let
 
   nested = withNixhost {
     inventory = estateInventory;
-    environments.bigvm.environments.guest.resources.gpu = { amd.access = "shared"; };
+    environments.bigvm.environments.guest.resources.gpu = {
+      amd.access = "shared";
+    };
     sessions.desk = seated { environment = "guest"; };
   };
 
@@ -178,8 +269,12 @@ let
   # A claim naming a device the inventory does not contain. Deliberately a warning, not an
   # assertion: nixhost itself leaves that question open at the owner.
   claimOffInventory = withNixhost {
-    inventory = { ast = { }; };
-    environments.primary.resources.gpu = { nvidia.access = "exclusive"; };
+    inventory = {
+      ast = { };
+    };
+    environments.primary.resources.gpu = {
+      nvidia.access = "exclusive";
+    };
     sessions.desk = seated { environment = "primary"; };
   };
 
@@ -198,16 +293,27 @@ let
     # inventory is mandatory rather than tidy. `amd` is the forbidden RX 6800; `evdi` is declared
     # but unclaimed and must be excluded just as explicitly, or it leaks into niri's enumeration.
     "denied is the complement over the whole inventory" =
-      (sessionsOf primary).desk.deniedDevices == [ "amd" "evdi" ];
+      (sessionsOf primary).desk.deniedDevices == [
+        "amd"
+        "evdi"
+      ];
 
     # wlroots takes the FIRST device in WLR_DRM_DEVICES that opens as the primary, so the order is
     # a real statement about which card backs the renderer — not incidental.
     "exclusive claims come first, then shared, each alphabetically" =
-      (sessionsOf ordering).desk.permittedDevices == [ "zulu" "alpha" "omega" ];
+      (sessionsOf ordering).desk.permittedDevices == [
+        "zulu"
+        "alpha"
+        "omega"
+      ];
 
     "a nested environment is found by name at any depth" =
       (sessionsOf nested).desk.permittedDevices == [ "amd" ]
-      && (sessionsOf nested).desk.deniedDevices == [ "ast" "evdi" ];
+      &&
+        (sessionsOf nested).desk.deniedDevices == [
+          "ast"
+          "evdi"
+        ];
 
     "a session naming no environment permits nothing and denies the whole inventory" =
       let
@@ -217,7 +323,12 @@ let
         };
       in
       (sessionsOf cfg).remote.permittedDevices == [ ]
-      && (sessionsOf cfg).remote.deniedDevices == [ "amd" "ast" "evdi" ];
+      &&
+        (sessionsOf cfg).remote.deniedDevices == [
+          "amd"
+          "ast"
+          "evdi"
+        ];
 
     "without nixhost both lists are empty and nothing is claimed" =
       (sessionsOf noNixhost).remote.permittedDevices == [ ]
@@ -231,7 +342,13 @@ let
 
     "a seat with no VT is NOT seatdVtBound, and needs every device-access group, alphabetical" =
       (sessionsOf primary).desk.seatdVtBound == false
-      && (sessionsOf primary).desk.requiredGroups == [ "input" "render" "seat" "video" ];
+      &&
+        (sessionsOf primary).desk.requiredGroups == [
+          "input"
+          "render"
+          "seat"
+          "video"
+        ];
 
     "a VT-backed seat (vt = 1) IS seatdVtBound, and needs no groups at all" =
       (sessionsOf primaryVtBacked).desk.seatdVtBound == true
@@ -246,7 +363,9 @@ let
       countMatching "is headless but declares" (firedMessages headlessWithVt) == 1;
 
     "the headless-vt message names the session and the declared VT number" =
-      let m = lib.head (matching "is headless but declares" (firedMessages headlessWithVt)); in
+      let
+        m = lib.head (matching "is headless but declares" (firedMessages headlessWithVt));
+      in
       lib.hasInfix "nixdesktop.sessions.remote" m && lib.hasInfix "vt = 1" m;
 
     "a headless session that declares no vt at all trips no such rejection" =
@@ -260,37 +379,51 @@ let
     # CAPABILITY check lives in modules/launcher.nix (checks/launcher.nix proves that one). All
     # this module owes is that the field exists, defaults to empty, and roundtrips in declaration
     # order for BOTH delivery classes -- it is explicitly orthogonal to `delivery`.
-    "virtualOutputs defaults to an empty list" =
-      (sessionsOf primary).desk.virtualOutputs == [ ];
+    "virtualOutputs defaults to an empty list" = (sessionsOf primary).desk.virtualOutputs == [ ];
 
     "virtualOutputs roundtrips width/height in declaration order, on a seated session" =
       (sessionsOf primaryWithVirtualOutputs).desk.virtualOutputs == [
-        { width = 1920; height = 1080; }
-        { width = 2560; height = 1440; }
+        {
+          width = 1920;
+          height = 1080;
+        }
+        {
+          width = 2560;
+          height = 1440;
+        }
       ];
 
     "a seated session declaring virtualOutputs still passes the seated-device assertion (orthogonal fields)" =
       countMatching "is seated but permits no device" (firedMessages primaryWithVirtualOutputs) == 0;
 
     # The device set is the environment's to own. A consumer writing it here must fail, not win.
-    "permittedDevices is readOnly" =
-      support.evalThrows [
-        nixhostStub
-        sessionModule
-        { nixdesktop.sessions.desk = seated { environment = "primary"; } // { permittedDevices = [ "amd" ]; }; }
-      ];
+    "permittedDevices is readOnly" = support.evalThrows [
+      nixhostStub
+      sessionModule
+      {
+        nixdesktop.sessions.desk = seated { environment = "primary"; } // {
+          permittedDevices = [ "amd" ];
+        };
+      }
+    ];
 
     # ── HEADLESS => SOFTWARE ──────────────────────────────────────────────────────────────────
     # wlroots' headless BACKEND opens no DRM device, but the auto-selected RENDERER still calls
     # open_drm_render_node() and scans the whole system — on this estate that finds the one card
     # the session is forbidden.
     "a headless session may not use an auto-selected renderer" =
-      countMatching "is headless but sets"
-        (firedMessages (evalSessions { sessions.remote = headless { renderer = "auto"; }; })) == 1;
+      countMatching "is headless but sets" (
+        firedMessages (evalSessions {
+          sessions.remote = headless { renderer = "auto"; };
+        })
+      ) == 1;
 
     "a headless session requesting hardware is rejected too" =
-      countMatching "is headless but sets"
-        (firedMessages (evalSessions { sessions.remote = headless { renderer = "hardware"; }; })) == 1;
+      countMatching "is headless but sets" (
+        firedMessages (evalSessions {
+          sessions.remote = headless { renderer = "hardware"; };
+        })
+      ) == 1;
 
     "a headless session using software rendering is fine" =
       countMatching "is headless but sets" (firedMessages noNixhost) == 0;
@@ -300,21 +433,29 @@ let
       countMatching "is seated but permits no device" (firedMessages primary) == 0;
 
     "a seated session naming no environment is rejected" =
-      countMatching "is seated but permits no device"
-        (firedMessages (evalSessions { sessions.desk = seated { }; })) == 1;
+      countMatching "is seated but permits no device" (
+        firedMessages (evalSessions {
+          sessions.desk = seated { };
+        })
+      ) == 1;
 
     "a seated session whose every claim is none is rejected" =
       let
         cfg = withNixhost {
           inventory = estateInventory;
-          environments.locked.resources.gpu = { amd.access = "none"; ast.access = "none"; };
+          environments.locked.resources.gpu = {
+            amd.access = "none";
+            ast.access = "none";
+          };
           sessions.desk = seated { environment = "locked"; };
         };
       in
       countMatching ''is `access = "none"`'' (firedMessages cfg) == 1;
 
     "the message distinguishes an unknown environment from an empty claim" =
-      let m = lib.head (matching "is seated but permits no device" (firedMessages unknownEnv)); in
+      let
+        m = lib.head (matching "is seated but permits no device" (firedMessages unknownEnv));
+      in
       lib.hasInfix ''nixhost declares no environment named "primar"'' m
       && lib.hasInfix "Declared: primary" m;
 
@@ -333,8 +474,9 @@ let
         };
       in
       countMatching "enabled seated sessions claim seat" (firedMessages cfg) == 1
-      && lib.hasInfix "desk, other"
-        (lib.head (matching "enabled seated sessions claim seat" (firedMessages cfg)));
+      && lib.hasInfix "desk, other" (
+        lib.head (matching "enabled seated sessions claim seat" (firedMessages cfg))
+      );
 
     "two seated sessions on DIFFERENT seats are fine" =
       let
@@ -342,11 +484,16 @@ let
           inventory = estateInventory;
           environments = {
             primary.resources.gpu = primaryClaim;
-            second.resources.gpu = { amd.access = "exclusive"; };
+            second.resources.gpu = {
+              amd.access = "exclusive";
+            };
           };
           sessions = {
             desk = seated { environment = "primary"; };
-            other = seated { environment = "second"; seat = "seat1"; };
+            other = seated {
+              environment = "second";
+              seat = "seat1";
+            };
           };
         };
       in
@@ -376,7 +523,10 @@ let
           environments.primary.resources.gpu = primaryClaim;
           sessions = {
             desk = seated { environment = "primary"; };
-            other = seated { environment = "primary"; enable = false; };
+            other = seated {
+              environment = "primary";
+              enable = false;
+            };
           };
         };
       in
@@ -384,8 +534,11 @@ let
 
     # ── IDENTITY ──────────────────────────────────────────────────────────────────────────────
     "an empty user is rejected" =
-      countMatching "is empty. That is not"
-        (firedMessages (evalSessions { sessions.remote = headless { user = ""; }; })) == 1;
+      countMatching "is empty. That is not" (
+        firedMessages (evalSessions {
+          sessions.remote = headless { user = ""; };
+        })
+      ) == 1;
 
     # ── THE LAYOUT REFERENCE ──────────────────────────────────────────────────────────────────
     "a layout the layouts table does not declare is rejected" =
@@ -419,7 +572,9 @@ let
       lib.length (lib.filter (w: lib.hasInfix ''names environment "primar"'' w) unknownEnv.warnings) == 1;
 
     "a claim naming a device outside the inventory warns" =
-      lib.length (lib.filter (w: lib.hasInfix ''permits the device "nvidia"'' w) claimOffInventory.warnings) == 1;
+      lib.length (
+        lib.filter (w: lib.hasInfix ''permits the device "nvidia"'' w) claimOffInventory.warnings
+      ) == 1;
 
     "a correct estate produces no warnings at all" = primary.warnings == [ ];
 
@@ -451,8 +606,7 @@ let
           { nixdesktop.sessions.remote = headless { }; }
         ];
       in
-      lib.length cfg.warnings == 1
-      && lib.hasInfix "nixhost.resources.gpu" (lib.head cfg.warnings);
+      lib.length cfg.warnings == 1 && lib.hasInfix "nixhost.resources.gpu" (lib.head cfg.warnings);
 
     # The decoy must not merely warn — it must not FAIL the build. probeFact defaults to
     # mode = "warn" for exactly this: an assertion here would make the option unadoptable on every

@@ -10,7 +10,10 @@
 # check here is the only thing standing between "the `patchbay` option surface compiles" and "the
 # unit it renders actually has the process shape the header comment claims, and the SNI-host
 # warning actually fires when it should."
-{ pkgs, lib ? pkgs.lib }:
+{
+  pkgs,
+  lib ? pkgs.lib,
+}:
 let
   support = import ./support.nix { inherit pkgs lib; };
   inherit (support) matching countMatching report;
@@ -25,28 +28,53 @@ let
         type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
         default = { };
       };
-      home.packages = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      home.file = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
-      assertions = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      warnings = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
-      systemd.user = lib.mkOption { type = lib.types.anything; default = { }; };
+      home.packages = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      home.file = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      assertions = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      warnings = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
+      systemd.user = lib.mkOption {
+        type = lib.types.anything;
+        default = { };
+      };
     };
   };
 
-  evalWith = settings: (lib.evalModules {
-    modules = [
-      stubs
-      ../home/session.nix
-      { nixdesktop.session = { enable = true; } // settings; }
-    ];
-    specialArgs = { inherit pkgs; };
-  }).config;
+  evalWith =
+    settings:
+    (lib.evalModules {
+      modules = [
+        stubs
+        ../home/session.nix
+        {
+          nixdesktop.session = {
+            enable = true;
+          }
+          // settings;
+        }
+      ];
+      specialArgs = { inherit pkgs; };
+    }).config;
 
   # The intermediate `services.patchbay` attrset -- pre-systemd-unit-rendering, same "read the
   # mechanism's own input, not the rendered unit text" choice every sibling check in this directory
   # makes. `null` when no patchbay service was produced at all (`patchbay.enable = false`).
-  patchbayService = settings:
-    let services = (evalWith settings).nixdesktop.session.services; in
+  patchbayService =
+    settings:
+    let
+      services = (evalWith settings).nixdesktop.session.services;
+    in
     if services ? patchbay then services.patchbay else null;
 
   patchbayWarnings = settings: (evalWith settings).warnings;
@@ -54,12 +82,20 @@ let
   # `nixdesktop.session.enable = true` always (via `evalWith`'s own `{ enable = true; } //
   # settings`) -- `settings` below is `{ patchbay = {...}; }`-shaped, mirroring
   # checks/keyring.nix's own `withKeyring` pattern.
-  withPatchbay = extra: { patchbay = { enable = true; } // extra; };
+  withPatchbay = extra: {
+    patchbay = {
+      enable = true;
+    }
+    // extra;
+  };
 
   fakeCommand = "fake-patchbay --start-hidden";
 
   # ── FIXTURES ─────────────────────────────────────────────────────────────────────────────────
-  enabled = patchbayService (withPatchbay { command = fakeCommand; trayHostAvailable = true; });
+  enabled = patchbayService (withPatchbay {
+    command = fakeCommand;
+    trayHostAvailable = true;
+  });
 
   # `enable = false` altogether, with NEITHER `command` NOR `trayHostAvailable` ever set -- the
   # ordinary rest state for a consumer who has never touched this component. Must not throw: both
@@ -81,8 +117,7 @@ let
 
   results = {
     # ── THE UNIT RENDERS WHEN ENABLED, WITH THE RIGHT PROCESS SHAPE ───────────────────────────
-    "patchbay renders its own configured command verbatim" =
-      enabled.command == fakeCommand;
+    "patchbay renders its own configured command verbatim" = enabled.command == fakeCommand;
     "patchbay renders Restart=always -- the opposite of keyring/lock-at-start's restart=no, deliberately" =
       enabled.restart == "always";
     "patchbay renders Type=simple -- the generic submodule's own default, an ordinary foreground GUI process, never forking" =
@@ -91,8 +126,7 @@ let
       enabled.runShell == false;
 
     # ── THE UNIT DOES NOT RENDER WHEN DISABLED, AND EVALUATION DOES NOT THROW ─────────────────
-    "disabled patchbay produces no unit at all" =
-      disabled == null;
+    "disabled patchbay produces no unit at all" = disabled == null;
     "disabled patchbay trips no SNI-host warning, even with trayHostAvailable never set" =
       disabledWarnings == [ ];
 

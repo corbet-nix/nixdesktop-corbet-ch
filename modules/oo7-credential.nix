@@ -93,7 +93,12 @@
 # genuinely platform-specific in a way base coreutils and systemd itself are not: nixpkgs'
 # `oo7-server` installs the daemon to `$out/libexec/oo7-daemon`, off PATH by construction, and this
 # module never touches oo7 itself at all — only the credential oo7-daemon later reads).
-{ lib, config, pkgs, ... }:
+{
+  lib,
+  config,
+  pkgs,
+  ...
+}:
 let
   cfg = config.nixdesktop.oo7.credential;
 

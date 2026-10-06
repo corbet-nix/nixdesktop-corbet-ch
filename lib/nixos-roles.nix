@@ -80,7 +80,10 @@ rec {
   fileManagers = {
     thunar = [ pkgs.thunar-volman ];
     nautilus = [ pkgs.nautilus ];
-    dolphin = [ pkgs.kdePackages.dolphin pkgs.kdePackages.kio-extras ];
+    dolphin = [
+      pkgs.kdePackages.dolphin
+      pkgs.kdePackages.kio-extras
+    ];
     nemo = [ pkgs.nemo ];
     pcmanfm = [ pkgs.pcmanfm ];
   };
@@ -113,7 +116,10 @@ rec {
       # qt6ct rides along for the same reason nixarch's table carries it: this agent is the only
       # Qt component on an otherwise-GTK desktop, and without a Qt platform theme it renders
       # unstyled against everything else.
-      packages = [ pkgs.kdePackages.polkit-kde-agent-1 pkgs.qt6Packages.qt6ct ];
+      packages = [
+        pkgs.kdePackages.polkit-kde-agent-1
+        pkgs.qt6Packages.qt6ct
+      ];
       command = "${pkgs.kdePackages.polkit-kde-agent-1}/libexec/polkit-kde-authentication-agent-1";
     };
     lxqt-policykit = {
@@ -261,9 +267,18 @@ rec {
     # with X11 integration silently disabled — which surfaces much later as "X11 apps don't
     # start" with nothing obvious to blame.
     xwayland = [ pkgs.xwayland-satellite ];
-    screenshots = [ pkgs.grim pkgs.slurp ];
-    clipboardHistory = [ pkgs.cliphist pkgs.wl-clipboard ];
-    idleAndLock = [ pkgs.swayidle pkgs.swaylock ];
+    screenshots = [
+      pkgs.grim
+      pkgs.slurp
+    ];
+    clipboardHistory = [
+      pkgs.cliphist
+      pkgs.wl-clipboard
+    ];
+    idleAndLock = [
+      pkgs.swayidle
+      pkgs.swaylock
+    ];
 
     # BOTH application-indicator libraries -- see nixdesktop's own `appIndicators` option for why
     # "both" is the point rather than an unpruned leftover: the sonames differ
@@ -273,7 +288,10 @@ rec {
     # Two separate nixpkgs attributes, both forced to real derivations rather than assumed to
     # exist (the legacy one's own pname carries a `-gtk3` suffix the attribute does not, which is
     # exactly the kind of near-miss an existence check waves through).
-    appIndicators = [ pkgs.libappindicator pkgs.libayatana-appindicator ];
+    appIndicators = [
+      pkgs.libappindicator
+      pkgs.libayatana-appindicator
+    ];
 
     # A graphical duplicate/waste finder — ONE of them, which this role now has to enforce rather
     # than assume.
@@ -400,7 +418,11 @@ rec {
     # theme attribute is `adw-gtk3` — there is no `adw-gtk-theme` in nixpkgs at all. Both confirmed
     # by evaluation. qt6ct is the same package the `polkit-kde-agent` entry above already carries
     # for its own reason; `lib.unique` in `packagesFor` makes choosing both free.
-    theming = [ pkgs.nwg-look pkgs.adw-gtk3 pkgs.qt6Packages.qt6ct ];
+    theming = [
+      pkgs.nwg-look
+      pkgs.adw-gtk3
+      pkgs.qt6Packages.qt6ct
+    ];
 
     # Synthetic typing: `wtype`, the Wayland counterpart of `xdotool type`. ONE package, the same
     # word on both platforms — forced to a real derivation (`.drvPath`), not waved through by
@@ -452,14 +474,20 @@ rec {
     # NixOS option comparable to `programs.thunar.enable` gates a browser, so — unlike
     # `fileManagers`/`polkitAgents`/`keyrings` above — this capability is exactly as thin here as
     # it is on the Arch side.
-    browsers = [ pkgs.firefox pkgs.chromium ];
+    browsers = [
+      pkgs.firefox
+      pkgs.chromium
+    ];
   };
 
   # Not a capability (no `want.portals`-shaped boolean loop reaches this) — see the comment on
   # `capabilities` above for why. Same package choice as nixarch's table: niri hard-requires SOME
   # portal backend, gtk is the general-purpose fallback, gnome supplies the screencast portal gtk's
   # does not (what screen sharing actually needs on wlroots-adjacent stacks).
-  portalPackages = [ pkgs.xdg-desktop-portal-gnome pkgs.xdg-desktop-portal-gtk ];
+  portalPackages = [
+    pkgs.xdg-desktop-portal-gnome
+    pkgs.xdg-desktop-portal-gtk
+  ];
 
   # ── Resolution ──────────────────────────────────────────────────────────────────────────────
 
@@ -473,46 +501,52 @@ rec {
   # "attribute missing") rather than a silent no-op — a consumer who reaches for a role name that
   # isn't also a top-level nixpkgs attribute finds out at evaluation time, not at runtime with a
   # missing binary.
-  resolve = table: value:
-    if value == null then [ ]
+  resolve =
+    table: value:
+    if value == null then
+      [ ]
     else if table ? ${value} then
       (if lib.isList table.${value} then table.${value} else table.${value}.packages)
-    else [ pkgs.${value} ];
+    else
+      [ pkgs.${value} ];
 
   # Packages for a resolved `nixdesktop.want`. An empty want (profile disabled) yields nothing.
-  packagesFor = want:
-    if want == { } then [ ] else
-    lib.unique (
-      resolve bars (want.bar or null)
-      ++ resolve notificationDaemons (want.notifications or null)
-      ++ resolve fileManagers (want.fileManager or null)
-      ++ resolve polkitAgents (want.polkitAgent or null)
-      ++ resolve keyrings (want.keyring or null)
-      ++ resolve osds (want.osd or null)
-      ++ resolve brightnessSetters (want.brightness or null)
-      ++ resolve inputRemappers (want.input or null)
-      ++ lib.optionals (want.launcher or null != null) [ pkgs.${want.launcher} ]
-      ++ lib.optionals (want.terminal or null != null) [ pkgs.${want.terminal} ]
-      # Icon themes: free-form names resolved as top-level nixpkgs attributes, exactly like
-      # `launcher`/`terminal` above and `extraComponents` below, and for the same reason —
-      # nixdesktop names no theme itself, so there is no table to look one up in. An unresolvable
-      # name is a hard eval error here rather than a silent no-op, which is the right outcome:
-      # a distribution-specific asset (a name only one derivative's repository carries) simply does
-      # not exist on this platform, and finding that out at evaluation time is better than shipping
-      # a host whose chosen theme is a missing directory.
-      ++ map (name: pkgs.${name}) (want.iconThemes or [ ])
-      # Wallpaper image sets: the same free-form-name-through-`pkgs.${name}` resolution as
-      # `iconThemes` just above, for the same reasons — with one difference worth naming here
-      # because it is the case that actually occurs rather than a hypothetical. Wallpaper packages
-      # are named after the distribution that ships them, so the value an Arch/CachyOS host really
-      # sets (`cachyos-wallpapers`, an ordinary package on that platform) is not a nixpkgs attribute
-      # at all and throws here. That is the promised behaviour rather than a gap: a wallpaper set
-      # that does not exist on this platform should stop the evaluation, not leave a host whose
-      # declared images are a missing directory nothing reports on.
-      ++ map (name: pkgs.${name}) (want.wallpapers or [ ])
-      ++ lib.concatLists (lib.mapAttrsToList
-        (name: pkgs': lib.optionals (want.${name} or false) pkgs')
-        capabilities)
-      ++ map (name: pkgs.${name}) (want.extraComponents or [ ])
-    );
+  packagesFor =
+    want:
+    if want == { } then
+      [ ]
+    else
+      lib.unique (
+        resolve bars (want.bar or null)
+        ++ resolve notificationDaemons (want.notifications or null)
+        ++ resolve fileManagers (want.fileManager or null)
+        ++ resolve polkitAgents (want.polkitAgent or null)
+        ++ resolve keyrings (want.keyring or null)
+        ++ resolve osds (want.osd or null)
+        ++ resolve brightnessSetters (want.brightness or null)
+        ++ resolve inputRemappers (want.input or null)
+        ++ lib.optionals (want.launcher or null != null) [ pkgs.${want.launcher} ]
+        ++ lib.optionals (want.terminal or null != null) [ pkgs.${want.terminal} ]
+        # Icon themes: free-form names resolved as top-level nixpkgs attributes, exactly like
+        # `launcher`/`terminal` above and `extraComponents` below, and for the same reason —
+        # nixdesktop names no theme itself, so there is no table to look one up in. An unresolvable
+        # name is a hard eval error here rather than a silent no-op, which is the right outcome:
+        # a distribution-specific asset (a name only one derivative's repository carries) simply does
+        # not exist on this platform, and finding that out at evaluation time is better than shipping
+        # a host whose chosen theme is a missing directory.
+        ++ map (name: pkgs.${name}) (want.iconThemes or [ ])
+        # Wallpaper image sets: the same free-form-name-through-`pkgs.${name}` resolution as
+        # `iconThemes` just above, for the same reasons — with one difference worth naming here
+        # because it is the case that actually occurs rather than a hypothetical. Wallpaper packages
+        # are named after the distribution that ships them, so the value an Arch/CachyOS host really
+        # sets (`cachyos-wallpapers`, an ordinary package on that platform) is not a nixpkgs attribute
+        # at all and throws here. That is the promised behaviour rather than a gap: a wallpaper set
+        # that does not exist on this platform should stop the evaluation, not leave a host whose
+        # declared images are a missing directory nothing reports on.
+        ++ map (name: pkgs.${name}) (want.wallpapers or [ ])
+        ++ lib.concatLists (
+          lib.mapAttrsToList (name: pkgs': lib.optionals (want.${name} or false) pkgs') capabilities
+        )
+        ++ map (name: pkgs.${name}) (want.extraComponents or [ ])
+      );
 }
