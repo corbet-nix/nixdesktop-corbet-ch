@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "generator": "ccid render v1",
-  "tool_revision": "81ebac8e86e20bc93b69d5e912bbcb0c0d036d58",
-  "manifest_sha256": "a5603bfd63e53456a96ae204f58bcf50a4c9ccda1d4f4dea998633ad42f34383",
+  "tool_revision": "bd9aff07073185fb0a3503bab331aedefb6d8fd2",
+  "manifest_sha256": "a454efd6c786568bfd4399a8a9cb63ac32845e3f6143bfaf3a6d12868c2cb3ab",
   "jobs": {
     "verify": {
       "job": "verify",
-      "scheduler": "crow",
+      "scheduler": "forgejo",
       "checks": [
         "native",
         "eval",
@@ -14,10 +14,13 @@
         "all-systems",
         "lock-start"
       ],
-      "workflow": "repository-jobs",
+      "workflow": "ci",
       "command": [
-        "bash",
-        ".ci/run-cached.sh"
+        "ccid:run-declared-checks"
+      ],
+      "runs_on": "heavy",
+      "events": [
+        "manual"
       ]
     }
   }
