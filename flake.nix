@@ -48,7 +48,7 @@
   # needs to know nixhost exists. Same pattern, same reasoning, as nixlxc's own single nixhost
   # input.
   inputs.nixhost = {
-    url = "git+https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git?allRefs=1";
+    url = "git+https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
