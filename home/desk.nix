@@ -108,6 +108,8 @@ in
         assertion = cfg.cddc.displays != [ ];
         message = "nixdesktop.desk.cddc.enable needs at least one display in nixdesktop.desk.cddc.displays";
       }];
+      # The CLI (`cddc status`, `cddc read <id>`) is part of the tool: on PATH for the operator.
+      home.packages = [ cfg.cddc.package ];
       nixdesktop.session.services.cddc = {
         command = "${cfg.cddc.package}/bin/cddc --config ${json.generate "cddc.json" cddcData} daemon";
         description = "cddc: which input each display shows (DDC/CI, on events)";
@@ -118,6 +120,8 @@ in
         assertion = cfg.ckvm.displays != [ ];
         message = "nixdesktop.desk.ckvm.enable needs at least one display in nixdesktop.desk.ckvm.displays";
       }];
+      # The CLI (`ckvm verdicts`, `ckvm explain <id>`, `ckvm pin <id> on|auto`: the human's override) on PATH.
+      home.packages = [ cfg.ckvm.package ];
       nixdesktop.session.services.ckvm = {
         command = "${cfg.ckvm.package}/bin/ckvm --config ${json.generate "ckvm.json" ckvmData}${lib.optionalString cfg.ckvm.dryRun " --dry-run"} daemon";
         description = "ckvm: which machine has the display, and the output that follows (on events)";

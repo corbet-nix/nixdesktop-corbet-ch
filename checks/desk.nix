@@ -9,9 +9,12 @@ let
   sessionStub = { lib, ... }: {
     options.nixdesktop.session.services = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
   };
+  homeStub = { lib, ... }: {
+    options.home.packages = lib.mkOption { type = lib.types.listOf lib.types.package; default = [ ]; };
+  };
   fake = name: pkgs.writeShellScriptBin name "true";
   eval = extra: (lib.evalModules {
-    modules = [ support.hostStub sessionStub ../home/desk.nix { _module.args.pkgs = pkgs; } extra ];
+    modules = [ support.hostStub sessionStub homeStub ../home/desk.nix { _module.args.pkgs = pkgs; } extra ];
   }).config;
 
   full = eval {
@@ -89,7 +92,10 @@ let
     "an enabled tool without a display is an assertion, not a silent no-op" =
       lib.length (support.firedMessages empty) == 1
       && lib.hasInfix "at least one display" (lib.head (support.firedMessages empty));
-    "disabled by default: no unit appears" = off.nixdesktop.session.services == { };
+    "disabled by default: no unit appears and nothing is installed" =
+      off.nixdesktop.session.services == { } && off.home.packages == [ ];
+    "an enabled tool puts its package (with the CLI the human overrides through) on PATH" =
+      lib.length full.home.packages == 2;
   };
 in
 support.report "desk" results
