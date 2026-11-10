@@ -265,9 +265,11 @@
         # is why real configs end up writing `sleep 1 && waybar`.
         session = ./home/session.nix;
 
-        # The desk suite's per-machine components (cddc, ckvm) as session units over the tools'
-        # own packages; host data comes from the consumer. See the file's header.
+        # The desk suite's per-machine components (cddc, ckvm) over the tools' own packages; host data comes
+        # from the consumer. `desk`: compositor-session units (a seat); `deskUser`: plain user services (a host
+        # without a compositor session). Import exactly one. See the files' headers.
         desk = ./home/desk.nix;
+        deskUser = ./home/desk-user.nix;
 
         # kanshi moved to nixdisplay (github.com/corbet-nix/nixdisplay-corbet-ch), alongside the
         # `nixdisplay.{monitors,layouts,dynamicOutputs}` tables it generates its profiles from.

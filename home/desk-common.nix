@@ -1,0 +1,150 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# nixdesktop.desk, the shared core: options, the tools' JSON configuration (as data), assertions, the CLIs on PATH, and
+# the two units' command lines (`nixdesktop.desk.units`, internal). Where the units RUN is the sink module's business:
+#   ./desk.nix       compositor-session components (nixdesktop.session.services), for the seats with a compositor;
+#   ./desk-user.nix  plain user services wanted by default.target, for a host with no compositor session (the server).
+# A consumer imports exactly one of the two (each imports this core).
+#
+# nixdesktop.desk -- the desk suite's per-machine components.
+#
+#   cddc  DDC/CI sensor: publishes which input each display shows (ch.corbet.Cddc1 on the session bus).
+#   ckvm  device ownership: takes this machine's compositor output for a shared monitor away while the
+#         monitor shows another machine, and gives it back (ch.corbet.Ckvm1).
+#
+# Both are event-driven (no interval anywhere) and decide from THIS machine's sensors only: nothing here
+# talks to another machine. The packages come from each tool's own flake (`corbet-fsl/cddc`, `corbet-fsl/ckvm`),
+# the host data (display identities, input codes, the compositor output's identity) from the consuming
+# infrastructure; this module only turns them into the tools' JSON configuration and a command line each.
+# Nothing here names a desk, a host or a monitor.
+{ config, lib, pkgs, ... }:
+let
+  cfg = config.nixdesktop.desk;
+  json = pkgs.formats.json { };
+  strip = lib.filterAttrs (_: v: v != null);
+
+  cddcData = {
+    inherit (cfg.cddc) ddcutil udevadm;
+    displays = map
+      (d: {
+        inherit (d) id;
+        ddc_model = d.ddcModel;
+        ddc_serial = d.ddcSerial;
+        usb_triggers = d.usbTriggers;
+      })
+      cfg.cddc.displays;
+  };
+
+  ckvmData = {
+    inherit (cfg.ckvm) scrollmsg udevadm;
+    state_dir = cfg.ckvm.stateDir;
+    displays = map
+      (d: strip {
+        inherit (d) id;
+        cddc_display = d.cddcDisplay;
+        output = d.output;
+        foreign_inputs = d.foreignInputs;
+        dock_usb = d.dockUsb;
+      })
+      cfg.ckvm.displays;
+  };
+in
+{
+  options.nixdesktop.desk = {
+    cddc = {
+      enable = lib.mkEnableOption "cddc, the DDC/CI sensor for displays";
+      package = lib.mkOption { type = lib.types.package; description = "The cddc package (the cddc repository's own flake)."; };
+      ddcutil = lib.mkOption { type = lib.types.str; default = "ddcutil"; description = "The ddcutil binary (an absolute path on hosts that install it outside Nix)."; };
+      udevadm = lib.mkOption { type = lib.types.str; default = "udevadm"; description = "The udevadm binary."; };
+      displays = lib.mkOption {
+        type = lib.types.listOf (lib.types.submodule {
+          options = {
+            id = lib.mkOption { type = lib.types.str; description = "Name on the bus and in the journal."; };
+            ddcModel = lib.mkOption { type = lib.types.str; description = "ddcutil's --model: the display is selected by identity, never by i2c bus number."; };
+            ddcSerial = lib.mkOption { type = lib.types.str; description = "ddcutil's --sn."; };
+            usbTriggers = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+              description = "vvvv:pppp USB ids (the dock whose hub follows the monitor's KVM) whose add/remove triggers a read.";
+            };
+          };
+        });
+        default = [ ];
+        description = "The displays to watch.";
+      };
+      configData = lib.mkOption { type = lib.types.attrs; readOnly = true; internal = true; default = cddcData; description = "The configuration as data (for checks)."; };
+    };
+
+    ckvm = {
+      enable = lib.mkEnableOption "ckvm, device ownership per category (displays first)";
+      package = lib.mkOption { type = lib.types.package; description = "The ckvm package (the ckvm repository's own flake)."; };
+      scrollmsg = lib.mkOption { type = lib.types.str; default = "scrollmsg"; description = "The compositor's IPC client."; };
+      udevadm = lib.mkOption { type = lib.types.str; default = "udevadm"; description = "The udevadm binary."; };
+      stateDir = lib.mkOption { type = lib.types.str; default = "$XDG_RUNTIME_DIR/ckvm"; description = "Where the 'output is held off by this daemon' markers live (a tmpfs)."; };
+      dryRun = lib.mkOption { type = lib.types.bool; default = false; description = "Read everything, log what would change, change nothing."; };
+      displays = lib.mkOption {
+        type = lib.types.listOf (lib.types.submodule ({ config, ... }: {
+          options = {
+            id = lib.mkOption { type = lib.types.str; description = "Name on the bus and in the journal."; };
+            cddcDisplay = lib.mkOption { type = lib.types.str; default = config.id; defaultText = lib.literalExpression "id"; description = "cddc's id for the same display."; };
+            output = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = ''
+                The compositor output by IDENTITY ("make model serial"), never by connector. null: this machine
+                never acts on the display (the actuator is `none`): ckvm only publishes verdicts.
+              '';
+            };
+            foreignInputs = lib.mkOption {
+              type = lib.types.nonEmptyListOf lib.types.str;
+              description = "Monitor inputs that mean 'another machine' (\"0x12\" and \"18\" are one code).";
+            };
+            dockUsb = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "vvvv:pppp USB ids of the dock whose hub follows the monitor's KVM."; };
+          };
+        }));
+        default = [ ];
+        description = "The displays to decide for.";
+      };
+      configData = lib.mkOption { type = lib.types.attrs; readOnly = true; internal = true; default = ckvmData; description = "The configuration as data (for checks)."; };
+    };
+
+    units = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule { options = {
+        command = lib.mkOption { type = lib.types.str; };
+        description = lib.mkOption { type = lib.types.str; };
+        after = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
+      }; });
+      internal = true;
+      default = { };
+      description = "The enabled tools' units as data (command line, description, ordering): what a sink module turns into units.";
+    };
+  };
+
+  config = lib.mkMerge [
+    (lib.mkIf cfg.cddc.enable {
+      assertions = [{
+        assertion = cfg.cddc.displays != [ ];
+        message = "nixdesktop.desk.cddc.enable needs at least one display in nixdesktop.desk.cddc.displays";
+      }];
+      # The CLI (`cddc status`, `cddc read <id>`) is part of the tool: on PATH for the operator.
+      home.packages = [ cfg.cddc.package ];
+      nixdesktop.desk.units.cddc = {
+        command = "${cfg.cddc.package}/bin/cddc --config ${json.generate "cddc.json" cddcData} daemon";
+        description = "cddc: which input each display shows (DDC/CI, on events)";
+      };
+    })
+    (lib.mkIf cfg.ckvm.enable {
+      assertions = [{
+        assertion = cfg.ckvm.displays != [ ];
+        message = "nixdesktop.desk.ckvm.enable needs at least one display in nixdesktop.desk.ckvm.displays";
+      }];
+      # The CLI (`ckvm verdicts`, `ckvm explain <id>`, `ckvm pin <id> on|auto`: the human's override) on PATH.
+      home.packages = [ cfg.ckvm.package ];
+      nixdesktop.desk.units.ckvm = {
+        command = "${cfg.ckvm.package}/bin/ckvm --config ${json.generate "ckvm.json" ckvmData}${lib.optionalString cfg.ckvm.dryRun " --dry-run"} daemon";
+        description = "ckvm: which machine has the display, and the output that follows (on events)";
+        # ckvm asks cddc over the session bus: start it after cddc when cddc runs here too.
+        after = lib.optional cfg.cddc.enable "cddc.service";
+      };
+    })
+  ];
+}

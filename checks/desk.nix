@@ -12,6 +12,9 @@ let
   homeStub = { lib, ... }: {
     options.home.packages = lib.mkOption { type = lib.types.listOf lib.types.package; default = [ ]; };
   };
+  userStub = { lib, ... }: {
+    options.systemd.user.services = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+  };
   fake = name: pkgs.writeShellScriptBin name "true";
   eval = extra: (lib.evalModules {
     modules = [ support.hostStub sessionStub homeStub ../home/desk.nix { _module.args.pkgs = pkgs; } extra ];
@@ -61,6 +64,31 @@ let
   empty = eval { nixdesktop.desk.cddc = { enable = true; package = fake "cddc"; }; };
   off = eval { };
 
+  # desk-user.nix: a host with NO compositor session (the server). The session module's option is not declared at
+  # all here, so this also proves the plain-user sink needs nothing of it.
+  evalUser = extra: (lib.evalModules {
+    modules = [ support.hostStub userStub homeStub ../home/desk-user.nix { _module.args.pkgs = pkgs; } extra ];
+  }).config;
+  user = evalUser {
+    nixdesktop.desk = {
+      cddc = {
+        enable = true;
+        package = fake "cddc";
+        displays = [{ id = "dell-u4323qe"; ddcModel = "DELL U4323QE"; ddcSerial = "DPMH1P3"; }];
+      };
+      ckvm = {
+        enable = true;
+        package = fake "ckvm";
+        displays = [{ id = "dell-u4323qe"; foreignInputs = [ "0x1b" ]; dockUsb = [ "17e9:6000" ]; }];
+      };
+    };
+  };
+  userCkvmOnly = evalUser {
+    nixdesktop.desk.ckvm = { enable = true; package = fake "ckvm"; displays = [{ id = "dell"; foreignInputs = [ "0x1b" ]; }]; };
+  };
+  userOff = evalUser { };
+  usvc = user.systemd.user.services;
+
   results = {
     "cddc's configuration carries the names its parser reads" =
       c.cddc.configData == {
@@ -96,6 +124,25 @@ let
       off.nixdesktop.session.services == { } && off.home.packages == [ ];
     "an enabled tool puts its package (with the CLI the human overrides through) on PATH" =
       lib.length full.home.packages == 2;
+
+    "user sink: one plain user service per tool, started with its generated configuration" =
+      lib.hasInfix "/bin/cddc --config " usvc.cddc.Service.ExecStart && lib.hasSuffix " daemon" usvc.cddc.Service.ExecStart
+      && lib.hasInfix "/bin/ckvm --config " usvc.ckvm.Service.ExecStart && lib.hasSuffix " daemon" usvc.ckvm.Service.ExecStart;
+    "user sink: wanted by default.target (no compositor session), restarted on failure" =
+      usvc.cddc.Install.WantedBy == [ "default.target" ] && usvc.ckvm.Install.WantedBy == [ "default.target" ]
+      && usvc.cddc.Service.Restart == "on-failure" && usvc.ckvm.Service.Restart == "on-failure";
+    "user sink: ckvm starts after cddc when both run here, and not otherwise" =
+      usvc.ckvm.Unit.After == [ "cddc.service" ] && usvc.ckvm.Unit.Wants == [ "cddc.service" ]
+      && !(usvc.cddc.Unit ? After)
+      && !(userCkvmOnly.systemd.user.services.ckvm.Unit ? After);
+    "user sink: the configuration data is the session sink's, an actuator-none display keeps its key absent" =
+      user.nixdesktop.desk.ckvm.configData.displays == [{ id = "dell-u4323qe"; cddc_display = "dell-u4323qe"; foreign_inputs = [ "0x1b" ]; dock_usb = [ "17e9:6000" ]; }];
+    "user sink: disabled by default, no unit appears" =
+      userOff.systemd.user.services == { };
+    "user sink: nothing is declared in the session module's option" =
+      !(user.nixdesktop ? session);
+    "session sink: defines no plain user service (the sink is the module chosen)" =
+      !(full ? systemd);
   };
 in
 support.report "desk" results
