@@ -265,6 +265,10 @@
         # is why real configs end up writing `sleep 1 && waybar`.
         session = ./home/session.nix;
 
+        # The desk suite's per-machine components (cddc, ckvm) as session units over the tools'
+        # own packages; host data comes from the consumer. See the file's header.
+        desk = ./home/desk.nix;
+
         # kanshi moved to nixdisplay (github.com/corbet-nix/nixdisplay-corbet-ch), alongside the
         # `nixdisplay.{monitors,layouts,dynamicOutputs}` tables it generates its profiles from.
 
@@ -364,6 +368,8 @@
           # home/session.nix's ("⚠ THE READINESS GUARANTEE IS CONDITIONAL") for the measured
           # session where systemd's own defaults left a whole desktop permanently dead.
           session-restart-backoff = import ./checks/session-restart-backoff.nix { inherit pkgs; };
+          # The desk suite's session units (cddc, ckvm): what a consumer's host data becomes.
+          desk = import ./checks/desk.nix { inherit pkgs; };
           # The sibling failure mode to session-restart-backoff above, and the more insidious of
           # the two: a component that is both `wantedBy` and `after` the same target, with a
           # sibling waiting for it, is an ordering CYCLE -- and systemd answers a cycle by
