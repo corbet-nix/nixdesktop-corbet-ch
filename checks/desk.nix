@@ -61,6 +61,14 @@ let
       displays = [{ id = "dell"; foreignInputs = [ "0x1b" ]; }];
     };
   };
+  withSocket = eval {
+    nixdesktop.desk.ckvm = {
+      enable = true;
+      package = fake "ckvm";
+      deskSocket = "/solid/homes/arch/richc/.local/state/ckvm/desk.sock";
+      displays = [{ id = "dell"; foreignInputs = [ "0x1b" ]; }];
+    };
+  };
   empty = eval { nixdesktop.desk.cddc = { enable = true; package = fake "cddc"; }; };
   off = eval { };
 
@@ -111,6 +119,12 @@ let
       };
     "a display without an output is an actuator-none display: the key is absent, not null" =
       (builtins.head noActuator.nixdesktop.desk.ckvm.configData.displays) == { id = "dell"; cddc_display = "dell"; foreign_inputs = [ "0x1b" ]; dock_usb = [ ]; };
+    "the desk socket is one absolute-path key, absent without it" =
+      withSocket.nixdesktop.desk.ckvm.configData.desk_socket == "/solid/homes/arch/richc/.local/state/ckvm/desk.sock"
+      && !(c.ckvm.configData ? desk_socket)
+      && !(user.nixdesktop.desk.ckvm.configData ? desk_socket);
+    "a relative desk socket path is refused" =
+      !(builtins.tryEval (builtins.deepSeq (eval { nixdesktop.desk.ckvm.deskSocket = "desk.sock"; }).nixdesktop.desk.ckvm.deskSocket true)).success;
     "each tool becomes one session unit, started with its generated configuration" =
       lib.hasInfix "/bin/cddc --config " svc.cddc.command && lib.hasSuffix " daemon" svc.cddc.command
       && lib.hasInfix "/bin/ckvm --config " svc.ckvm.command && lib.hasSuffix " daemon" svc.ckvm.command;

@@ -46,7 +46,7 @@ let
         dock_usb = d.dockUsb;
       })
       cfg.ckvm.displays;
-  };
+  } // lib.optionalAttrs (cfg.ckvm.deskSocket != null) { desk_socket = cfg.ckvm.deskSocket; };
 in
 {
   options.nixdesktop.desk = {
@@ -81,6 +81,15 @@ in
       udevadm = lib.mkOption { type = lib.types.str; default = "udevadm"; description = "The udevadm binary."; };
       stateDir = lib.mkOption { type = lib.types.str; default = "$XDG_RUNTIME_DIR/ckvm"; description = "Where the 'output is held off by this daemon' markers live (a tmpfs)."; };
       dryRun = lib.mkOption { type = lib.types.bool; default = false; description = "Read everything, log what would change, change nothing."; };
+      deskSocket = lib.mkOption {
+        type = lib.types.nullOr (lib.types.strMatching "/.*");
+        default = null;
+        description = ''
+          Serve the desk socket at this ABSOLUTE path: the one crossing of the suite, inside one physical machine (a
+          container that cannot sense the monitor's KVM reads the verdicts of the machine it lives on, through a directory
+          they share). null: no socket. The reader is `ckvm desk` or the library's `desk::follow`.
+        '';
+      };
       displays = lib.mkOption {
         type = lib.types.listOf (lib.types.submodule ({ config, ... }: {
           options = {
