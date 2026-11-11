@@ -16,7 +16,7 @@ let
       ExecStart = u.command;
       Restart = "on-failure";
       RestartSec = "3s";
-    };
+    } // lib.optionalAttrs (u.environment != { }) { Environment = lib.mapAttrsToList (k: v: "${k}=${v}") u.environment; };
     Install.WantedBy = [ "default.target" ];
   };
 in

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Evaluates home/desk.nix for real and asserts what a consumer's host data becomes: the two tools' JSON
-# configuration (as data) and one session unit each. The configuration is what the daemons read at start;
+# configuration (as data) and one session unit each, plus the lock-less kiosk's three units (kioskd, its cksk feed, cwhr). The configuration is what the daemons read at start;
 # a key spelled wrong here is a daemon that refuses to start or, worse, a rule that silently never applies,
 # so each name the tools' parsers use is pinned (cddc and ckvm `config.rs`).
 { pkgs, lib ? pkgs.lib }:
@@ -72,6 +72,23 @@ let
   empty = eval { nixdesktop.desk.cddc = { enable = true; package = fake "cddc"; }; };
   off = eval { };
 
+  # The kiosk without a lock (clck kioskd), its cksk feed and cwhr: command lines, not JSON.
+  kioskFull = eval {
+    nixdesktop.desk = {
+      kioskd = { enable = true; package = fake "clck"; };
+      kioskFeed = { enable = true; package = fake "cksk"; };
+      cwhr = {
+        enable = true;
+        package = fake "cwhr";
+        deskSocket = "/home/richc/.local/state/ckvm/desk.sock";
+        device = "dell-u4323qe";
+      };
+    };
+  };
+  ksvc = kioskFull.nixdesktop.session.services;
+  cwhrBare = eval { nixdesktop.desk.cwhr = { enable = true; package = fake "cwhr"; }; };
+  feedWithoutDaemon = eval { nixdesktop.desk.kioskFeed = { enable = true; package = fake "cksk"; }; };
+
   # desk-user.nix: a host with NO compositor session (the server). The session module's option is not declared at
   # all here, so this also proves the plain-user sink needs nothing of it.
   evalUser = extra: (lib.evalModules {
@@ -96,6 +113,14 @@ let
   };
   userOff = evalUser { };
   usvc = user.systemd.user.services;
+  kioskUser = evalUser {
+    nixdesktop.desk = {
+      kioskd = { enable = true; package = fake "clck"; };
+      kioskFeed = { enable = true; package = fake "cksk"; };
+      cwhr = { enable = true; package = fake "cwhr"; };
+    };
+  };
+  kusvc = kioskUser.systemd.user.services;
 
   results = {
     "cddc's configuration carries the names its parser reads" =
@@ -157,6 +182,29 @@ let
       !(user.nixdesktop ? session);
     "session sink: defines no plain user service (the sink is the module chosen)" =
       !(full ? systemd);
+
+    "kiosk: kioskd runs the clck of the package given, as `clck kioskd`" =
+      lib.hasSuffix "/bin/clck kioskd" ksvc.kioskd.command;
+    "kiosk: the feed is cksk with CLCK_SOCKET on kioskd's live socket (never the locker's)" =
+      lib.hasSuffix "/bin/cksk" ksvc.kiosk-feed.command
+      && ksvc.kiosk-feed.environment == { CLCK_SOCKET = "%t/clck-live.sock"; };
+    "kiosk: cwhr carries exactly the flags that were set, escaped" =
+      lib.hasSuffix "/bin/cwhr daemon --desk-socket /home/richc/.local/state/ckvm/desk.sock --device dell-u4323qe" ksvc.cwhr.command
+      && lib.hasSuffix "/bin/cwhr daemon" cwhrBare.nixdesktop.session.services.cwhr.command;
+    "kiosk: cwhr puts its CLI (state, pin) on PATH, the other two add nothing" =
+      lib.length kioskFull.home.packages == 1;
+    "kiosk: a feed without its kioskd is an assertion" =
+      lib.length (support.firedMessages feedWithoutDaemon) == 1
+      && lib.hasInfix "needs nixdesktop.desk.kioskd.enable" (lib.head (support.firedMessages feedWithoutDaemon));
+    "kiosk: the units the session sink already rendered gain no environment" =
+      svc.cddc.environment == { } && svc.ckvm.environment == { };
+    "kiosk: a relative socket path is refused" =
+      !(builtins.tryEval (builtins.deepSeq (eval { nixdesktop.desk.cwhr.deskSocket = "desk.sock"; }).nixdesktop.desk.cwhr.deskSocket true)).success;
+    "kiosk, user sink: the feed's environment becomes the unit's Environment, other units carry none" =
+      kusvc.kiosk-feed.Service.Environment == [ "CLCK_SOCKET=%t/clck-live.sock" ]
+      && !(usvc.cddc.Service ? Environment) && !(kusvc.kioskd.Service ? Environment);
+    "kiosk, user sink: the feed and cwhr start after kioskd" =
+      kusvc.kiosk-feed.Unit.After == [ "kioskd.service" ] && kusvc.cwhr.Unit.After == [ "kioskd.service" ];
   };
 in
 support.report "desk" results

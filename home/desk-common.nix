@@ -10,8 +10,13 @@
 #   cddc  DDC/CI sensor: publishes which input each display shows (ch.corbet.Cddc1 on the session bus).
 #   ckvm  device ownership: takes this machine's compositor output for a shared monitor away while the
 #         monitor shows another machine, and gives it back (ch.corbet.Ckvm1).
+#   cwhr  where the human is (here / remote / away) from ckvm's verdicts and Sunshine's streams; its one action is
+#         `clck kiosk on|off`. Sunshine's `global_prep_cmd` calls `cwhr stream on|off` (the consumer wires that).
+#   kioskd    clck's lock-less kiosk daemon (`clck kioskd`): shows the kiosk outputs on command, holds no lock.
+#   kioskFeed a second cksk instance that streams the status boards to kioskd's live socket (the locker's own cksk
+#             instance keeps feeding the locker).
 #
-# Both are event-driven (no interval anywhere) and decide from THIS machine's sensors only: nothing here
+# All are event-driven (no interval anywhere) and decide from THIS machine's sensors only: nothing here
 # talks to another machine. The packages come from each tool's own flake (`corbet-fsl/cddc`, `corbet-fsl/ckvm`),
 # the host data (display identities, input codes, the compositor output's identity) from the consuming
 # infrastructure; this module only turns them into the tools' JSON configuration and a command line each.
@@ -116,11 +121,53 @@ in
       configData = lib.mkOption { type = lib.types.attrs; readOnly = true; internal = true; default = ckvmData; description = "The configuration as data (for checks)."; };
     };
 
+    cwhr = {
+      enable = lib.mkEnableOption "cwhr, where the human is (here / remote / away), driving the lock-less kiosk";
+      package = lib.mkOption { type = lib.types.package; description = "The cwhr package (the cwhr repository's own flake)."; };
+      deskSocket = lib.mkOption {
+        type = lib.types.nullOr (lib.types.strMatching "/.*");
+        default = null;
+        description = "ckvm's desk socket to read (absolute). null: cwhr's own default, `$XDG_STATE_HOME/ckvm/desk.sock`.";
+      };
+      clckControl = lib.mkOption {
+        type = lib.types.nullOr (lib.types.strMatching "/.*");
+        default = null;
+        description = "clck kioskd's control socket (absolute). null: cwhr's own default, `$XDG_RUNTIME_DIR/clck-control.sock`.";
+      };
+      device = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "The ckvm device id whose verdict means \"the KVM is here\". null: cwhr's own default.";
+      };
+    };
+
+    kioskd = {
+      enable = lib.mkEnableOption "clck kioskd, the kiosk on the kiosk outputs without a session lock";
+      package = lib.mkOption {
+        type = lib.types.package;
+        description = "A package whose bin/clck is the clck to run (on the Arch seats the wrapper around the system binary: the locker's PAM stack is the host's, never a Nix one).";
+      };
+    };
+
+    kioskFeed = {
+      enable = lib.mkEnableOption "a cksk instance feeding kioskd's live socket";
+      package = lib.mkOption {
+        type = lib.types.package;
+        description = "A package whose bin/cksk is the cksk to run (the same one the locker's feed uses).";
+      };
+      socket = lib.mkOption {
+        type = lib.types.str;
+        default = "%t/clck-live.sock";
+        description = "kioskd's live frame socket (`%t` is the user's runtime directory; kioskd's default is `$XDG_RUNTIME_DIR/clck-live.sock`).";
+      };
+    };
+
     units = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule { options = {
         command = lib.mkOption { type = lib.types.str; };
         description = lib.mkOption { type = lib.types.str; };
         after = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
+        environment = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; };
       }; });
       internal = true;
       default = { };
@@ -153,6 +200,38 @@ in
         description = "ckvm: which machine has the display, and the output that follows (on events)";
         # ckvm asks cddc over the session bus: start it after cddc when cddc runs here too.
         after = lib.optional cfg.cddc.enable "cddc.service";
+      };
+    })
+    (lib.mkIf cfg.kioskd.enable {
+      nixdesktop.desk.units.kioskd = {
+        command = "${cfg.kioskd.package}/bin/clck kioskd";
+        description = "clck kioskd: the kiosk on the kiosk outputs without a lock (shown on command only)";
+      };
+    })
+    (lib.mkIf cfg.kioskFeed.enable {
+      assertions = [{
+        assertion = cfg.kioskd.enable;
+        message = "nixdesktop.desk.kioskFeed.enable streams to kioskd: it needs nixdesktop.desk.kioskd.enable";
+      }];
+      nixdesktop.desk.units.kiosk-feed = {
+        command = "${cfg.kioskFeed.package}/bin/cksk";
+        description = "cksk: status boards for kioskd's live socket";
+        after = [ "kioskd.service" ];
+        environment.CLCK_SOCKET = cfg.kioskFeed.socket;
+      };
+    })
+    (lib.mkIf cfg.cwhr.enable {
+      # The CLI (`cwhr state`, `cwhr pin here|remote|away|auto`: the human's override) on PATH.
+      home.packages = [ cfg.cwhr.package ];
+      nixdesktop.desk.units.cwhr = {
+        command = lib.concatStringsSep " " (
+          [ "${cfg.cwhr.package}/bin/cwhr" "daemon" ]
+          ++ lib.optionals (cfg.cwhr.deskSocket != null) [ "--desk-socket" (lib.escapeShellArg cfg.cwhr.deskSocket) ]
+          ++ lib.optionals (cfg.cwhr.clckControl != null) [ "--clck-control" (lib.escapeShellArg cfg.cwhr.clckControl) ]
+          ++ lib.optionals (cfg.cwhr.device != null) [ "--device" (lib.escapeShellArg cfg.cwhr.device) ]
+        );
+        description = "cwhr: where the human is, and the kiosk that follows (on events)";
+        after = lib.optional cfg.kioskd.enable "kioskd.service";
       };
     })
   ];
