@@ -51,7 +51,21 @@ let
         dock_usb = d.dockUsb;
       })
       cfg.ckvm.displays;
-  } // lib.optionalAttrs (cfg.ckvm.deskSocket != null) { desk_socket = cfg.ckvm.deskSocket; };
+  } // lib.optionalAttrs (cfg.ckvm.deskSocket != null) { desk_socket = cfg.ckvm.deskSocket; }
+    // lib.optionalAttrs (cfg.ckvm.locations != [ ]) {
+      locations = map
+        (l: {
+          inherit (l) id need;
+          evidence = map
+            (e: strip {
+              inherit (e) name display ssid;
+              usb = if e.usb == [ ] then null else e.usb;
+              gateway_mac = e.gatewayMac;
+            })
+            l.evidence;
+        })
+        cfg.ckvm.locations;
+    };
 in
 {
   options.nixdesktop.desk = {
@@ -93,6 +107,31 @@ in
           Serve the desk socket at this ABSOLUTE path: the one crossing of the suite, inside one physical machine (a
           container that cannot sense the monitor's KVM reads the verdicts of the machine it lives on, through a directory
           they share). null: no socket. The reader is `ckvm desk` or the library's `desk::follow`.
+        '';
+      };
+      locations = lib.mkOption {
+        type = lib.types.listOf (lib.types.submodule {
+          options = {
+            id = lib.mkOption { type = lib.types.str; description = "The location's name (\"home-desk\")."; };
+            need = lib.mkOption { type = lib.types.ints.positive; description = "How many pieces of evidence must match (a quorum)."; };
+            evidence = lib.mkOption {
+              type = lib.types.nonEmptyListOf (lib.types.submodule {
+                options = {
+                  name = lib.mkOption { type = lib.types.str; description = "Name of the piece of evidence."; };
+                  usb = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "vvvv:pppp USB ids that must all be on this machine's buses."; };
+                  display = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "The identity (\"make model serial\") of a display that must be connected."; };
+                  ssid = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "The Wi-Fi network the machine must be associated with."; };
+                  gatewayMac = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "The default gateway's HARDWARE address (aa:bb:cc:dd:ee:ff). Never an IP address: the home IP changes daily."; };
+                };
+              });
+              description = "The recognition recipe: each piece is a conjunction of the facts it declares.";
+            };
+          };
+        });
+        default = [ ];
+        description = ''
+          Where this machine can be and how each place is recognised (cdsk's data, ckvm 0.1.7): `ckvm locate` evaluates it.
+          Empty: the key is absent from the configuration. Nothing here names a place; the consumer's data does.
         '';
       };
       displays = lib.mkOption {

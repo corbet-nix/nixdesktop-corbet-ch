@@ -69,6 +69,22 @@ let
       displays = [{ id = "dell"; foreignInputs = [ "0x1b" ]; }];
     };
   };
+  withLocations = eval {
+    nixdesktop.desk.ckvm = {
+      enable = true;
+      package = fake "ckvm";
+      displays = [{ id = "dell"; foreignInputs = [ "0x1b" ]; }];
+      locations = [{
+        id = "home-desk";
+        need = 2;
+        evidence = [
+          { name = "dock"; usb = [ "17e9:6000" ]; }
+          { name = "screen"; display = "Dell Inc. DELL U4323QE DPMH1P3"; }
+          { name = "network"; ssid = "CORBET"; gatewayMac = "1c:ed:6f:82:14:65"; }
+        ];
+      }];
+    };
+  };
   empty = eval { nixdesktop.desk.cddc = { enable = true; package = fake "cddc"; }; };
   off = eval { };
 
@@ -148,6 +164,20 @@ let
       withSocket.nixdesktop.desk.ckvm.configData.desk_socket == "/solid/homes/arch/richc/.local/state/ckvm/desk.sock"
       && !(c.ckvm.configData ? desk_socket)
       && !(user.nixdesktop.desk.ckvm.configData ? desk_socket);
+    "a location recipe becomes the keys ckvm's parser reads, nulls and empty lists dropped" =
+      withLocations.nixdesktop.desk.ckvm.configData.locations == [{
+        id = "home-desk";
+        need = 2;
+        evidence = [
+          { name = "dock"; usb = [ "17e9:6000" ]; }
+          { name = "screen"; display = "Dell Inc. DELL U4323QE DPMH1P3"; }
+          { name = "network"; ssid = "CORBET"; gateway_mac = "1c:ed:6f:82:14:65"; }
+        ];
+      }];
+    "without locations the key is absent, so every existing configuration renders byte for byte as before" =
+      !(c.ckvm.configData ? locations) && !(noActuator.nixdesktop.desk.ckvm.configData ? locations);
+    "a quorum of zero is refused at evaluation" =
+      !(builtins.tryEval (builtins.deepSeq (eval { nixdesktop.desk.ckvm.locations = [{ id = "x"; need = 0; evidence = [{ name = "n"; ssid = "s"; }]; }]; }).nixdesktop.desk.ckvm.locations true)).success;
     "a relative desk socket path is refused" =
       !(builtins.tryEval (builtins.deepSeq (eval { nixdesktop.desk.ckvm.deskSocket = "desk.sock"; }).nixdesktop.desk.ckvm.deskSocket true)).success;
     "each tool becomes one session unit, started with its generated configuration" =
