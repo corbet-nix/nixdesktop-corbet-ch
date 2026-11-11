@@ -168,6 +168,11 @@ in
         description = lib.mkOption { type = lib.types.str; };
         after = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
         environment = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; };
+        partOf = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          description = "Units whose stop or restart (a crash-restart included) is propagated to this one: a consumer that must be told again after the peer came back (cwhr after kioskd) restarts with it.";
+        };
       }; });
       internal = true;
       default = { };
@@ -217,6 +222,8 @@ in
         command = "${cfg.kioskFeed.package}/bin/cksk";
         description = "cksk: status boards for kioskd's live socket";
         after = [ "kioskd.service" ];
+        # A restarted kioskd has a new frame socket: the feed restarts with it instead of hoping to reconnect.
+        partOf = [ "kioskd.service" ];
         environment.CLCK_SOCKET = cfg.kioskFeed.socket;
       };
     })
@@ -232,6 +239,9 @@ in
         );
         description = "cwhr: where the human is, and the kiosk that follows (on events)";
         after = lib.optional cfg.kioskd.enable "kioskd.service";
+        # cwhr sends the desired kiosk state at its START (and on changes): a kioskd that came back dark is told again
+        # because cwhr restarts with it. No timer, no polling.
+        partOf = lib.optional cfg.kioskd.enable "kioskd.service";
       };
     })
   ];

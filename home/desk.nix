@@ -9,6 +9,12 @@
 {
   imports = [ ./desk-common.nix ];
 
-  config.nixdesktop.session.services =
-    lib.mapAttrs (_: u: { inherit (u) command description environment; }) config.nixdesktop.desk.units;
+  config.nixdesktop.session.services = lib.mapAttrs
+    (_: u: {
+      inherit (u) command description environment;
+    } // lib.optionalAttrs (u.partOf != [ ]) {
+      # The session module's own default, restated: a component follows the graphical session, and its peers.
+      partOf = [ "graphical-session.target" ] ++ u.partOf;
+    })
+    config.nixdesktop.desk.units;
 }

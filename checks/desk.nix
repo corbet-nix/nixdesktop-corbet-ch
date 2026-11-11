@@ -205,6 +205,15 @@ let
       && !(usvc.cddc.Service ? Environment) && !(kusvc.kioskd.Service ? Environment);
     "kiosk, user sink: the feed and cwhr start after kioskd" =
       kusvc.kiosk-feed.Unit.After == [ "kioskd.service" ] && kusvc.cwhr.Unit.After == [ "kioskd.service" ];
+    "kiosk: the feed and cwhr are part of kioskd (they restart with it), next to the graphical session" =
+      ksvc.kiosk-feed.partOf == [ "graphical-session.target" "kioskd.service" ]
+      && ksvc.cwhr.partOf == [ "graphical-session.target" "kioskd.service" ]
+      && !(ksvc ? kioskd && ksvc.kioskd ? partOf);
+    "kiosk: cwhr without a kioskd here is part of nothing extra, and the existing units keep the session default" =
+      !(cwhrBare.nixdesktop.session.services.cwhr ? partOf) && !(svc.cddc ? partOf) && !(svc.ckvm ? partOf);
+    "kiosk, user sink: the feed and cwhr are PartOf=kioskd.service, kioskd itself is not" =
+      kusvc.kiosk-feed.Unit.PartOf == [ "kioskd.service" ] && kusvc.cwhr.Unit.PartOf == [ "kioskd.service" ]
+      && !(kusvc.kioskd.Unit ? PartOf) && !(usvc.ckvm.Unit ? PartOf);
   };
 in
 support.report "desk" results

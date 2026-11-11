@@ -11,7 +11,8 @@ let
       Description = u.description;
       StartLimitIntervalSec = 60;
       StartLimitBurst = 10;
-    } // lib.optionalAttrs (u.after != [ ]) { After = u.after; Wants = u.after; };
+    } // lib.optionalAttrs (u.after != [ ]) { After = u.after; Wants = u.after; }
+      // lib.optionalAttrs (u.partOf != [ ]) { PartOf = u.partOf; };
     Service = {
       ExecStart = u.command;
       Restart = "on-failure";
