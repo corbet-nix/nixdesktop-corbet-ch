@@ -11,6 +11,7 @@ let
   };
   homeStub = { lib, ... }: {
     options.home.packages = lib.mkOption { type = lib.types.listOf lib.types.package; default = [ ]; };
+    options.xdg.configFile = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
   };
   userStub = { lib, ... }: {
     options.systemd.user.services = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
@@ -174,6 +175,11 @@ let
           { name = "network"; ssid = "CORBET"; gateway_mac = "1c:ed:6f:82:14:65"; }
         ];
       }];
+    "ckvm's configuration is also at the CLI's default path: the very store file the unit passes to the daemon" =
+      let plain = builtins.unsafeDiscardStringContext; in
+      lib.hasInfix (plain (toString full.xdg.configFile."ckvm/config.json".source)) (plain svc.ckvm.command)
+      && lib.hasInfix (plain (toString user.xdg.configFile."ckvm/config.json".source)) (plain usvc.ckvm.Service.ExecStart)
+      && off.xdg.configFile == { };
     "without locations the key is absent, so every existing configuration renders byte for byte as before" =
       !(c.ckvm.configData ? locations) && !(noActuator.nixdesktop.desk.ckvm.configData ? locations);
     "a quorum of zero is refused at evaluation" =

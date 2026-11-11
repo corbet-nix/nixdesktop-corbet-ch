@@ -239,6 +239,9 @@ in
       }];
       # The CLI (`ckvm verdicts`, `ckvm explain <id>`, `ckvm pin <id> on|auto`: the human's override) on PATH.
       home.packages = [ cfg.ckvm.package ];
+      # The daemon's configuration at the CLI's default place (the very store file the unit passes with --config), so
+      # `ckvm locate` and the other commands that read the configuration work from a shell without an argument.
+      xdg.configFile."ckvm/config.json".source = json.generate "ckvm.json" ckvmData;
       nixdesktop.desk.units.ckvm = {
         command = "${cfg.ckvm.package}/bin/ckvm --config ${json.generate "ckvm.json" ckvmData}${lib.optionalString cfg.ckvm.dryRun " --dry-run"} daemon";
         description = "ckvm: which machine has the display, and the output that follows (on events)";
