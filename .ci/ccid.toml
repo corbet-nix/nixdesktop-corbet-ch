@@ -30,7 +30,7 @@ commands = [["nix", "build", "--no-link", "--no-update-lock-file", "--print-buil
 render_schema = 2
 [jobs.verify]
 scheduler = "forgejo"
-runs_on = "heavy"
+runs_on = "linux"
 checks = ["native", "eval", "list", "all-systems", "lock-start"]
 workflow = "ci"
 command = ["bash", ".ci/run-cached.sh"]
