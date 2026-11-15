@@ -644,6 +644,16 @@ else
             importSessionId
           ]
           ++ lib.optional entry.supportsNotify "+${systemdClientBin}/systemctl --machine=\"${session.user}@.host\" --user start ${session.compositor}.service";
+        }
+        # `stopUserSessionFirst` (modules/session.nix): the user's graphical session stops BEFORE
+        # the compositor is signalled, and the stop job waits for it, so nothing of the session
+        # still holds the card when this unit is down. `+` and `--machine=<user>@.host` for the
+        # identical reasons as the ExecStartPost bridge above (root, no user bus of its own).
+        # `-`: a user manager that is already gone must not fail the stop.
+        // lib.optionalAttrs session.stopUserSessionFirst {
+          ExecStop = [
+            "-+${systemdClientBin}/systemctl --machine=\"${session.user}@.host\" --user stop graphical-session.target"
+          ];
         };
       };
 

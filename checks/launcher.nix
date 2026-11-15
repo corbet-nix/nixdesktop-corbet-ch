@@ -319,6 +319,13 @@ let
       { nixdesktop.sessions.remote = headless { }; }
     ]
   );
+  stopFirstCfg = evalWith (
+    baseModules
+    ++ [
+      absoluteCompositorOverride
+      { nixdesktop.sessions.desk = seated { stopUserSessionFirst = true; }; }
+    ]
+  );
   unknownCompositorCfg = evalWith (
     baseModules ++ [ { nixdesktop.sessions.desk = seated { compositor = "mystery"; }; } ]
   );
@@ -844,6 +851,17 @@ let
       && lib.hasInfix "loginctl show-session \"$session_id\" --property=Leader --value" (lib.head post)
       && lib.hasInfix "test \"$leader\" = \"$main_pid\"" (lib.head post)
       && lib.hasInfix "set-environment \"XDG_SESSION_ID=$session_id\"" (lib.head post);
+
+    "a seated session stops nothing extra unless it opts in" =
+      !(deskUnit.serviceConfig ? ExecStop);
+
+    "an opted-in seated session stops the user's graphical session before the compositor" =
+      let
+        stop = stopFirstCfg.systemd.services."nixdesktop-desk".serviceConfig.ExecStop;
+      in
+      lib.length stop == 1
+      && lib.hasPrefix "-+" (lib.head stop)
+      && lib.hasInfix "--machine=\"alice@.host\" --user stop graphical-session.target" (lib.head stop);
 
     "a notify compositor imports XDG_SESSION_ID before its graphical-session bridge starts" =
       let

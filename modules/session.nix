@@ -474,6 +474,20 @@ let
         '';
       };
 
+      stopUserSessionFirst = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Seated sessions only. When true, stopping this session's unit first stops the user's
+          `graphical-session.target` (an `ExecStop=` that runs before the compositor is signalled),
+          so every session component (Sunshine, the bar, notifications) has released the GPU when
+          the stop job finishes. Without it the compositor's own exit hook races the unit's
+          SIGTERM to the whole control group, and components can outlive the compositor still
+          holding the card. Needed where something takes the card after the stop (a GPU handed to
+          a VM). Off by default: an opt-in per seat, changing no existing session.
+        '';
+      };
+
       extraEnvironment = mkOption {
         type = types.attrsOf types.str;
         default = { };
