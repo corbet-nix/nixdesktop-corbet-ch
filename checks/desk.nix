@@ -28,7 +28,7 @@ let
         package = fake "cddc";
         ddcutil = "/usr/bin/ddcutil";
         udevadm = "/usr/bin/udevadm";
-        displays = [{ id = "dell-u4323qe"; ddcModel = "DELL U4323QE"; ddcSerial = "DPMH1P3"; usbTriggers = [ "17e9:6000" ]; }];
+        displays = [{ id = "acme-m4000"; ddcModel = "ACME M4000"; ddcSerial = "SN0000001"; usbTriggers = [ "1234:5678" ]; }];
       };
       ckvm = {
         enable = true;
@@ -36,10 +36,10 @@ let
         scrollmsg = "/run/system-manager/sw/bin/scrollmsg";
         udevadm = "/usr/bin/udevadm";
         displays = [{
-          id = "dell-u4323qe";
-          output = "Dell Inc. DELL U4323QE DPMH1P3";
+          id = "acme-m4000";
+          output = "Acme Inc. ACME M4000 SN0000001";
           foreignInputs = [ "0x11" "0x12" ];
-          dockUsb = [ "17e9:6000" ];
+          dockUsb = [ "1234:5678" ];
         }];
       };
     };
@@ -66,7 +66,7 @@ let
     nixdesktop.desk.ckvm = {
       enable = true;
       package = fake "ckvm";
-      deskSocket = "/solid/homes/arch/richc/.local/state/ckvm/desk.sock";
+      deskSocket = "/srv/homes/user/.local/state/ckvm/desk.sock";
       displays = [{ id = "dell"; foreignInputs = [ "0x1b" ]; }];
     };
   };
@@ -79,8 +79,8 @@ let
         id = "home-desk";
         need = 2;
         evidence = [
-          { name = "dock"; usb = [ "17e9:6000" ]; }
-          { name = "screen"; display = "Dell Inc. DELL U4323QE DPMH1P3"; }
+          { name = "dock"; usb = [ "1234:5678" ]; }
+          { name = "screen"; display = "Acme Inc. ACME M4000 SN0000001"; }
           { name = "network"; ssid = "CORBET"; gatewayMac = "1c:ed:6f:82:14:65"; }
         ];
       }];
@@ -97,8 +97,8 @@ let
       cwhr = {
         enable = true;
         package = fake "cwhr";
-        deskSocket = "/home/richc/.local/state/ckvm/desk.sock";
-        device = "dell-u4323qe";
+        deskSocket = "/home/user/.local/state/ckvm/desk.sock";
+        device = "acme-m4000";
       };
     };
   };
@@ -116,12 +116,12 @@ let
       cddc = {
         enable = true;
         package = fake "cddc";
-        displays = [{ id = "dell-u4323qe"; ddcModel = "DELL U4323QE"; ddcSerial = "DPMH1P3"; }];
+        displays = [{ id = "acme-m4000"; ddcModel = "ACME M4000"; ddcSerial = "SN0000001"; }];
       };
       ckvm = {
         enable = true;
         package = fake "ckvm";
-        displays = [{ id = "dell-u4323qe"; foreignInputs = [ "0x1b" ]; dockUsb = [ "17e9:6000" ]; }];
+        displays = [{ id = "acme-m4000"; foreignInputs = [ "0x1b" ]; dockUsb = [ "1234:5678" ]; }];
       };
     };
   };
@@ -144,7 +144,7 @@ let
       c.cddc.configData == {
         ddcutil = "/usr/bin/ddcutil";
         udevadm = "/usr/bin/udevadm";
-        displays = [{ id = "dell-u4323qe"; ddc_model = "DELL U4323QE"; ddc_serial = "DPMH1P3"; usb_triggers = [ "17e9:6000" ]; }];
+        displays = [{ id = "acme-m4000"; ddc_model = "ACME M4000"; ddc_serial = "SN0000001"; usb_triggers = [ "1234:5678" ]; }];
       };
     "ckvm's configuration carries the names its parser reads, the output by identity" =
       c.ckvm.configData == {
@@ -152,17 +152,17 @@ let
         udevadm = "/usr/bin/udevadm";
         state_dir = "$XDG_RUNTIME_DIR/ckvm";
         displays = [{
-          id = "dell-u4323qe";
-          cddc_display = "dell-u4323qe";
-          output = "Dell Inc. DELL U4323QE DPMH1P3";
+          id = "acme-m4000";
+          cddc_display = "acme-m4000";
+          output = "Acme Inc. ACME M4000 SN0000001";
           foreign_inputs = [ "0x11" "0x12" ];
-          dock_usb = [ "17e9:6000" ];
+          dock_usb = [ "1234:5678" ];
         }];
       };
     "a display without an output is an actuator-none display: the key is absent, not null" =
       (builtins.head noActuator.nixdesktop.desk.ckvm.configData.displays) == { id = "dell"; cddc_display = "dell"; foreign_inputs = [ "0x1b" ]; dock_usb = [ ]; };
     "the desk socket is one absolute-path key, absent without it" =
-      withSocket.nixdesktop.desk.ckvm.configData.desk_socket == "/solid/homes/arch/richc/.local/state/ckvm/desk.sock"
+      withSocket.nixdesktop.desk.ckvm.configData.desk_socket == "/srv/homes/user/.local/state/ckvm/desk.sock"
       && !(c.ckvm.configData ? desk_socket)
       && !(user.nixdesktop.desk.ckvm.configData ? desk_socket);
     "a location recipe becomes the keys ckvm's parser reads, nulls and empty lists dropped" =
@@ -170,8 +170,8 @@ let
         id = "home-desk";
         need = 2;
         evidence = [
-          { name = "dock"; usb = [ "17e9:6000" ]; }
-          { name = "screen"; display = "Dell Inc. DELL U4323QE DPMH1P3"; }
+          { name = "dock"; usb = [ "1234:5678" ]; }
+          { name = "screen"; display = "Acme Inc. ACME M4000 SN0000001"; }
           { name = "network"; ssid = "CORBET"; gateway_mac = "1c:ed:6f:82:14:65"; }
         ];
       }];
@@ -211,7 +211,7 @@ let
       && !(usvc.cddc.Unit ? After)
       && !(userCkvmOnly.systemd.user.services.ckvm.Unit ? After);
     "user sink: the configuration data is the session sink's, an actuator-none display keeps its key absent" =
-      user.nixdesktop.desk.ckvm.configData.displays == [{ id = "dell-u4323qe"; cddc_display = "dell-u4323qe"; foreign_inputs = [ "0x1b" ]; dock_usb = [ "17e9:6000" ]; }];
+      user.nixdesktop.desk.ckvm.configData.displays == [{ id = "acme-m4000"; cddc_display = "acme-m4000"; foreign_inputs = [ "0x1b" ]; dock_usb = [ "1234:5678" ]; }];
     "user sink: disabled by default, no unit appears" =
       userOff.systemd.user.services == { };
     "user sink: nothing is declared in the session module's option" =
@@ -225,7 +225,7 @@ let
       lib.hasSuffix "/bin/cksk" ksvc.kiosk-feed.command
       && ksvc.kiosk-feed.environment == { CLCK_SOCKET = "%t/clck-live.sock"; };
     "kiosk: cwhr carries exactly the flags that were set, escaped" =
-      lib.hasSuffix "/bin/cwhr daemon --desk-socket /home/richc/.local/state/ckvm/desk.sock --device dell-u4323qe" ksvc.cwhr.command
+      lib.hasSuffix "/bin/cwhr daemon --desk-socket /home/user/.local/state/ckvm/desk.sock --device acme-m4000" ksvc.cwhr.command
       && lib.hasSuffix "/bin/cwhr daemon" cwhrBare.nixdesktop.session.services.cwhr.command;
     "kiosk: cwhr puts its CLI (state, pin) on PATH, the other two add nothing" =
       lib.length kioskFull.home.packages == 1;
