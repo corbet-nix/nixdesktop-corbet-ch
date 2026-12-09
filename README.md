@@ -1,210 +1,610 @@
 # nixdesktop
 
-The desktop **policy** and **shared-component** layer for a declarative Wayland desktop — which
-roles a session wants filled (a bar, a file manager, a polkit agent, a notification daemon, ...),
-plus the home-manager modules for the pieces that are the same regardless of which compositor is
-running (a bar, a notifier, a lock screen, a systemd session-service layer). It does not ship a
-compositor itself: the compositor's own config comes from a sibling repo — [nixciri][nixciri] for
-ciri, nixscroll for scroll, or any future compositor-module repo that speaks the same contract.
-Distro-agnostic and compositor-agnostic: it generates config and declares roles, and installs
-nothing.
+`nixdesktop` is the compositor-neutral desktop policy and shared-component layer for a
+declarative Wayland desktop. It declares which shared roles a session wants filled (a bar, a file
+manager, a polkit agent, a notification daemon, and so on), provides the systemd session instance
+and launcher modules that turn a declaration into a running unit, and ships home-manager modules
+for the components that are the same regardless of which compositor is running. It does not ship
+a compositor, a desktop shell, or a package set: the compositor's own configuration comes from a
+sibling integration repo (for example nixciri for ciri, nixscroll for scroll, or any future repo
+that speaks the same contracts), and a platform backend resolves the declared roles into packages
+for the platform it targets.
 
-## The split
+The flake itself generates configuration, declares roles, and declares identity and geometry. All
+of that is pure Nix. The flake takes no compositor, no desktop shell, and no package set as an
+input.
 
-Three layers, deliberately separated, because they have different portability:
+## Flake outputs
 
-**Compositor integration** (a sibling repo, not this one — [nixciri][nixciri] for ciri,
-nixscroll for scroll, ...) — materializes the compositor runtime and companions, registers its
-launcher descriptor, and renders its own config: layout, binds, workspaces, and native startup
-mechanism.
+| Output | Contents |
+|---|---|
+| `nixosModules.default`, `nixosModules.desktop` | `profiles/desktop.nix` — the shared role policy |
+| `nixosModules.desktops` | `modules/desktops.nix` — the per-machine identity-accent registry |
+| `nixosModules.session` | `modules/session.nix` — session instances |
+| `nixosModules.launcher` | `modules/launcher.nix` — session units, NixOS plane |
+| `nixosModules.backend` | `modules/nixos-backend.nix` — resolves roles to NixOS options and packages |
+| `nixosModules.oo7Credential` | `modules/oo7-credential.nix` — system-level credential provisioning |
+| `nixosModules.oo7KeyringBootstrap` | `modules/oo7-keyring-bootstrap.nix` — NixOS-only keyring-file bootstrap |
+| `systemManagerModules.default`, `systemManagerModules.desktop` | `profiles/desktop.nix` |
+| `systemManagerModules.desktops` | `modules/desktops.nix` |
+| `systemManagerModules.session` | `modules/session.nix` |
+| `systemManagerModules.launcher` | `modules/launcher.nix`, system-manager plane |
+| `systemManagerModules.themingEnvironment` | `modules/theming-environment.nix` — system-manager half of the Qt platform-theme fix |
+| `systemManagerModules.oo7Credential` | `modules/oo7-credential.nix` |
+| `homeManagerModules.desktops` | `modules/desktops.nix` |
+| `homeManagerModules.session` | `home/session.nix` — session components as systemd user services |
+| `homeManagerModules.desk`, `homeManagerModules.deskUser` | `home/desk.nix` / `home/desk-user.nix` — the desk suite (cddc, ckvm, cwhr, kioskd) |
+| `homeManagerModules.waybar`, `.mako`, `.ironbar`, `.swaync`, `.swaylock`, `.nwgDock`, `.eww`, `.foot`, `.thunar`, `.noctalia`, `.startup` | the corresponding `home/*.nix` module |
+| `checks.<system>.<name>` | evaluation and rendering checks, listed below |
+| `formatter.<system>` | `nixfmt-rfc-style` |
 
-**Policy** (`profiles/desktop.nix`) — which roles a session wants filled, and by which
-implementation — compositor-neutral itself: `compositor` is a free-form string option, not a
-closed enum, so pairing this repo with a new compositor repo never requires editing this one.
-Records that selection as a neutral host fact, but emits only shared component roles in the
-read-only `nixdesktop.want` attrset. Names no package and no binary path.
+There is no `packages` output and no `lib` output. There is no `homeManagerModules.default`: each
+home-manager module is an independent, separately opt-in component.
 
-**Shared config generation** (`home/*.nix`) — home-manager modules for the pieces every
-compositor session needs alike: bar config, notification daemon config, lock-screen appearance,
-and the systemd-service layer that turns all of it (plus whatever the compositor module starts)
-into ordered, restartable services instead of fragile spawn-at-startup lines. `home/startup.nix`
-is the one deliberate seam between this layer and the compositor layer — see
-["The startup contract"](#the-startup-contract) below.
+The option tables below use `—` for an option with no default (it must be supplied by the
+consumer) and `computed` for a read-only, derived option.
 
-Neither the policy layer nor the shared-component layer installs software. A **platform backend**
-reads `nixdesktop.want` and materializes those shared roles. [nixarch][nixarch] ships the
-Arch/CachyOS backend; this repo's own `nixosModules.backend` is the NixOS one. The selected
-compositor is deliberately not one of those roles: its integration product materializes the
-runtime and the companions that are meaningful only with it.
+## Policy: `nixdesktop.desktop`
 
-"A working desktop", not "a list of packages", because on NixOS those are not the same thing. A
-role whose implementation needs a real NixOS option gets that option — the NixOS backend sets
-`xdg.portal.enable`/`extraPortals` for the portal role, and `services.gvfs.enable`,
-`programs.thunar.enable` (plus its plugins) and `services.tumbler.enable` for the file-manager
-role — rather than dropping the package into `environment.systemPackages` and hoping. The
-difference is not cosmetic: gvfs as a bare package sets no `GIO_EXTRA_MODULES`, so no uri scheme
-resolves at all, and brings neither fuse nor udisks2, so nothing mounts — not even a USB stick.
-Every one of those failures is silent. On Arch the same roles genuinely are just package names,
-which is why the two backends look so different for identical policy.
+Declared by `profiles/desktop.nix`. This module installs nothing and names no package; it
+publishes the read-only `nixdesktop.want` attrset that a platform backend consumes.
 
-**Layering, end to end:** a compositor integration and nixdesktop are siblings, both consumed by
-a hub (a real host config). The integration owns its runtime; the platform backend turns only
-nixdesktop's shared role policy into installed packages:
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.desktop.enable` | bool | `false` | Enable the desktop policy profile. |
+| `nixdesktop.desktop.compositor` | str (free-form) | — | Name of the compositor this policy is for; recorded, not installed. |
+| `nixdesktop.desktop.bar` | null or enum `waybar`, `ironbar`, `eww`, `noctalia` | `"waybar"` | Status-bar role. |
+| `nixdesktop.desktop.notifications` | null or enum `mako`, `swaync` | `"mako"` | Notification-daemon role. |
+| `nixdesktop.desktop.fileManager` | null or str (free-form) | `"thunar"` | File-manager role. |
+| `nixdesktop.desktop.polkitAgent` | null or enum `soteria`, `polkit-kde-agent`, `lxqt-policykit` | `"soteria"` | Polkit authentication-agent role. |
+| `nixdesktop.desktop.keyring` | null or enum `gnome-keyring`, `kwallet`, `oo7` | `"gnome-keyring"` | Secret-service provider role. |
+| `nixdesktop.desktop.launcher` | null or str (free-form) | `"fuzzel"` | Application-launcher role. |
+| `nixdesktop.desktop.terminal` | null or str (free-form) | `"foot"` | Terminal role. |
+| `nixdesktop.desktop.osd` | null or enum `swayosd` | `null` | On-screen-display role. |
+| `nixdesktop.desktop.brightness` | null or enum `brightnessctl` | `null` | Panel-backlight-setter role. |
+| `nixdesktop.desktop.input` | null or enum `keyd` | `null` | Keyboard-remapping daemon role. |
+| `nixdesktop.desktop.screenshots` | bool | `true` | Install a region-capture toolchain. |
+| `nixdesktop.desktop.xwayland` | bool | `true` | Install X11 application support. |
+| `nixdesktop.desktop.clipboardHistory` | bool | `true` | Install clipboard-history tooling. |
+| `nixdesktop.desktop.idleAndLock` | bool | `true` | Install the idle daemon and screen locker. |
+| `nixdesktop.desktop.portals` | bool | `true` | Install desktop portal backends. |
+| `nixdesktop.desktop.fileManagerExtras` | bool | `false` | Install taste-level file-manager add-ons. |
+| `nixdesktop.desktop.gvfsBackends` | bool | `false` | Install network and device gvfs backends (a no-op on NixOS). |
+| `nixdesktop.desktop.theming` | bool | `false` | Install GTK/Qt appearance tooling. |
+| `nixdesktop.desktop.iconThemes` | list of str | `[]` | Icon-theme packages to install. |
+| `nixdesktop.desktop.wallpapers` | list of str | `[]` | Wallpaper-image packages to install. |
+| `nixdesktop.desktop.syntheticTyping` | bool | `false` | Install a `virtual-keyboard-v1` text-injection tool. |
+| `nixdesktop.desktop.inputAutomation` | bool | `false` | Install a `uinput` input-automation tool. |
+| `nixdesktop.desktop.browsers` | bool | `false` | Install Firefox and Chromium. |
+| `nixdesktop.desktop.appIndicators` | bool | `false` | Install both application-indicator libraries. |
+| `nixdesktop.desktop.duplicateFinder` | bool | `false` | Install a graphical duplicate finder. |
+| `nixdesktop.desktop.extraComponents` | list of str | `[]` | Additional role names passed to the backend verbatim. |
+| `nixdesktop.want` | attrs | computed (read-only) | The resolved role set a backend consumes. |
 
-```
-compositor repo (nixciri / nixscroll / ...)  ─┐
-                                                ├──▶ hub (a real host config)
-nixdesktop (policy + shared components)       ─┘            │
-                                                              ▼
-                                              platform backend (this repo's `nixosModules.backend`,
-                                              or nixarch's Arch/CachyOS backend)
-```
+## Identity registry: `nixdesktop.desktops`
 
-The reason for the indirection is that package names are not portable (`pcmanfm-gtk3` on Arch,
-`pkgs.pcmanfm` in nixpkgs) and binary paths are worse — polkit agents live somewhere
-different on nearly every distribution. And, as above, some roles are not a package on every
-platform at all. A profile that emits package names is a profile that works on exactly one
-distro — and one compositor's config module hardcoded into the policy layer would be a profile
-that works with exactly one compositor.
+Declared by `modules/desktops.nix`; exported on the NixOS, system-manager and home-manager planes.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.desktops` | attrs of submodule | `{}` | Every machine in the estate that runs a graphical session, keyed by a short name. |
+| `nixdesktop.desktops.<name>.accent` | str matching `#[0-9a-fA-F]{6}` | — | The machine's identity colour; must be unique across the registry. |
+| `nixdesktop.desktops.<name>.addresses` | list of str | `[]` | Addresses where this machine can be reached, most-preferred first. |
+| `nixdesktop.desktops.<name>.description` | null or str | `null` | Optional human note about the machine. |
+
+Duplicate accent colours are an assertion failure.
+
+## Session instances: `nixdesktop.sessions`
+
+Declared by `modules/session.nix`; exported as `nixosModules.session` and
+`systemManagerModules.session`. Sessions are an attrset, not a singleton.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.sessions` | attrs of submodule | `{}` | Every desktop session on this host, keyed by a short name. |
+| `nixdesktop.sessions.<name>.enable` | bool | `true` | Instantiate this session. |
+| `nixdesktop.sessions.<name>.compositor` | str (free-form) | — | Compositor that runs this session. |
+| `nixdesktop.sessions.<name>.user` | str | — | POSIX user name the session runs as. |
+| `nixdesktop.sessions.<name>.delivery` | enum `seated`, `headless` | — | How the session reaches a human. |
+| `nixdesktop.sessions.<name>.seat` | str | `"seat0"` | logind seat (meaningless when headless). |
+| `nixdesktop.sessions.<name>.vt` | null or positive int | `null` | Virtual terminal for a seated session; null for a seat with no VT. |
+| `nixdesktop.sessions.<name>.maskVtGetty` | bool | `true` | Mask `getty@` and `autovt@` on the session's VT. |
+| `nixdesktop.sessions.<name>.seatdVtBound` | bool | computed (read-only) | `vt != null`. |
+| `nixdesktop.sessions.<name>.requiredGroups` | list of str | computed (read-only) | Groups needed on a VT-less seated session. |
+| `nixdesktop.sessions.<name>.environment` | null or str | `null` | `nixhost.environments.<name>` supplying the device claim. |
+| `nixdesktop.sessions.<name>.layout` | null or str | `null` | `nixdisplay.layouts.<name>` this session expects. |
+| `nixdesktop.sessions.<name>.virtualOutputs` | list of submodule | `[]` | Outputs with no physical panel behind them. |
+| `nixdesktop.sessions.<name>.virtualOutputs.<n>.width` | positive int | — | Pixel width of this virtual output. |
+| `nixdesktop.sessions.<name>.virtualOutputs.<n>.height` | positive int | — | Pixel height of this virtual output. |
+| `nixdesktop.sessions.<name>.renderer` | enum `auto`, `hardware`, `software` | `"auto"` | Compositor-neutral renderer intent. |
+| `nixdesktop.sessions.<name>.stopUserSessionFirst` | bool | `false` | Stop the user session before the seated unit stops. |
+| `nixdesktop.sessions.<name>.extraEnvironment` | attrs of str | `{}` | Extra environment variables for the session unit. |
+| `nixdesktop.sessions.<name>.permittedDevices` | list of str | computed (read-only) | Device names this session may use, primary first. |
+| `nixdesktop.sessions.<name>.permittedDevicePaths` | list of str | `[]` | Additional device paths for the seated unit's `DeviceAllow=`. |
+| `nixdesktop.sessions.<name>.deniedDevices` | list of str | computed (read-only) | Complement of the permitted set over the full GPU inventory. |
+
+The module asserts that a headless session sets `renderer = "software"`, declares no VT, that a
+seated session permits at least one device, that at most one enabled seated session claims each
+seat, and that a user name is not empty.
+
+## Launcher: `nixdesktop.launcher`
+
+Declared by `modules/launcher.nix`; exported as `nixosModules.launcher` and
+`systemManagerModules.launcher`. It turns a session instance into a systemd unit.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.launcher.compositors` | attrs of submodule | `{}` | Compositor launch descriptors supplied by integration products. |
+| `nixdesktop.launcher.compositors.<name>.package` | null or package | `null` | Package providing the compositor binary. |
+| `nixdesktop.launcher.compositors.<name>.command` | null or str | `null` | Argv used to launch the compositor. |
+| `nixdesktop.launcher.compositors.<name>.deviceEnvironment` | null or list of str | `null` | Environment variables that receive the permitted card paths. |
+| `nixdesktop.launcher.compositors.<name>.rendererEnvironment` | null or attrs of attrs of str | `null` | Mapping from renderer intent to compositor environment variables. |
+| `nixdesktop.launcher.compositors.<name>.headlessEnvironment` | null or attrs of str | `null` | Compositor-specific environment for a headless launch. |
+| `nixdesktop.launcher.compositors.<name>.supportsHeadless` | null or bool | `null` | Whether this compositor can run headless. |
+| `nixdesktop.launcher.compositors.<name>.supportsVirtualOutputs` | null or bool | `null` | Whether this compositor can create virtual outputs. |
+| `nixdesktop.launcher.compositors.<name>.supportsNotify` | null or bool | `null` | Whether the compositor itself calls `sd_notify(READY=1)`. |
+| `nixdesktop.launcher.compositors.<name>.currentDesktop` | null or str | `null` | Value for `XDG_CURRENT_DESKTOP`; null falls back to the descriptor name. |
+| `nixdesktop.launcher.deviceFence` | attrs of attrs | computed (read-only) | The enforced `DevicePolicy=`/`DeviceAllow=` pair per seated session. |
+
+The module asserts that every enabled session names a declared compositor and that the
+compositor's command resolves to an executable.
+
+## NixOS backend: `nixdesktop.nixosBackend`
+
+Declared by `modules/nixos-backend.nix`; exported as `nixosModules.backend`. It reads
+`nixdesktop.want` and writes packages and real NixOS options.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.nixosBackend.enable` | bool | `false` | Resolve the declared roles into NixOS packages and options. |
+| `nixdesktop.nixosBackend.extraPackages` | list of package | `[]` | Host-specific packages appended verbatim. |
+
+## oo7 credential provisioning: `nixdesktop.oo7.credential`
+
+Declared by `modules/oo7-credential.nix`; exported as `nixosModules.oo7Credential` and
+`systemManagerModules.oo7Credential`.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.oo7.credential.enable` | bool | `false` | Provision the encrypted credential as a root-run oneshot. |
+| `nixdesktop.oo7.credential.user` | str | — | Account whose user manager later imports the credential. |
+| `nixdesktop.oo7.credential.path` | str | — | Path of the user-scoped encrypted credential blob. |
+| `nixdesktop.oo7.credential.name` | str | `"oo7.keyring-encryption-password"` | Credential ID. |
+| `nixdesktop.oo7.credential.renderedScript` | str | computed (read-only) | The provisioning script text. |
+
+## oo7 keyring bootstrap: `nixdesktop.oo7.keyringBootstrap`
+
+Declared by `modules/oo7-keyring-bootstrap.nix`; exported only as
+`nixosModules.oo7KeyringBootstrap`.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.oo7.keyringBootstrap.enable` | bool | `false` | Create the login keyring file once, before the daemon starts. |
+| `nixdesktop.oo7.keyringBootstrap.keyringPath` | str | — | Keyring file to create if it does not exist. |
+| `nixdesktop.oo7.keyringBootstrap.oo7CliCommand` | str | — | `oo7-cli` invocation. |
+| `nixdesktop.oo7.keyringBootstrap.credentialName` | str | `"oo7.keyring-encryption-password"` | Credential ID to read. |
+| `nixdesktop.oo7.keyringBootstrap.credentialPath` | str | — | Path of the encrypted credential blob. |
+| `nixdesktop.oo7.keyringBootstrap.daemonServiceName` | str | `"oo7-daemon"` | Bare name of the user unit to precede. |
+| `nixdesktop.oo7.keyringBootstrap.renderedScript` | str | computed (read-only) | The bootstrap script text. |
+
+## Session components: `nixdesktop.session`
+
+Declared by `home/session.nix`; exported as `homeManagerModules.session`. The generic `services`
+attrset is the mechanism; the named groups below populate it with convenience entries.
+
+### Generic services
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.session.enable` | bool | `false` | Emit the session components as systemd user services. |
+| `nixdesktop.session.services` | attrs of submodule | `{}` | Arbitrary named session components. |
+| `nixdesktop.session.services.<name>.enable` | bool | `true` | Emit this component. |
+| `nixdesktop.session.services.<name>.command` | str | — | Command to run (argv line, or a shell line when `runShell` is true). |
+| `nixdesktop.session.services.<name>.runShell` | bool | `false` | Wrap `command` as `sh -c '<command>'`. |
+| `nixdesktop.session.services.<name>.description` | str | `"nixdesktop session component: <name>"` | Unit description. |
+| `nixdesktop.session.services.<name>.serviceType` | enum `simple`, `exec`, `forking`, `oneshot`, `dbus`, `notify`, `notify-reload`, `idle` | `"simple"` | systemd `Type=`. |
+| `nixdesktop.session.services.<name>.restart` | enum `no`, `on-success`, `on-failure`, `on-abnormal`, `on-watchdog`, `on-abort`, `always` | `"on-failure"` | systemd `Restart=`. |
+| `nixdesktop.session.services.<name>.restartIfChanged` | null or bool | `null` | Home Manager sd-switch `X-RestartIfChanged=` policy. |
+| `nixdesktop.session.services.<name>.restartSec` | null or unsigned int | `2` | systemd `RestartSec=`, in seconds. |
+| `nixdesktop.session.services.<name>.startLimitBurst` | null or unsigned int | `10` | systemd `StartLimitBurst=`. |
+| `nixdesktop.session.services.<name>.startLimitIntervalSec` | null or unsigned int | `60` | systemd `StartLimitIntervalSec=`, in seconds. |
+| `nixdesktop.session.services.<name>.notifyAccess` | null or enum `main`, `exec`, `all`, `none` | `null` | systemd `NotifyAccess=`. |
+| `nixdesktop.session.services.<name>.remainAfterExit` | bool | `false` | systemd `RemainAfterExit=`. |
+| `nixdesktop.session.services.<name>.conditionPathExists` | null or str | `null` | systemd `ConditionPathExists=`; a leading `!` negates. |
+| `nixdesktop.session.services.<name>.partOf` | list of str | `[ "graphical-session.target" ]` | Units this one stops and restarts with. |
+| `nixdesktop.session.services.<name>.after` | list of str | `[ "graphical-session.target" ]` | Units this one starts after. |
+| `nixdesktop.session.services.<name>.requires` | list of str | `[]` | Hard dependencies. |
+| `nixdesktop.session.services.<name>.before` | list of str | `[]` | Units this one starts before. |
+| `nixdesktop.session.services.<name>.bindsTo` | list of str | `[]` | systemd `BindsTo=`. |
+| `nixdesktop.session.services.<name>.wantedBy` | list of str | `[ "graphical-session.target" ]` | Targets that pull this unit in. |
+| `nixdesktop.session.services.<name>.environment` | attrs of str | `{}` | Extra environment variables. |
+| `nixdesktop.session.services.<name>.unsetEnvironment` | list of str | `[]` | Variables removed from the inherited environment. |
+| `nixdesktop.session.services.<name>.loadCredentialEncrypted` | attrs of str | `{}` | systemd `LoadCredentialEncrypted=` entries. |
+
+### Named components
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.session.bar.enable` | bool | `false` | Run a status bar as a user service. |
+| `nixdesktop.session.bar.command` | str | `"waybar"` | Status-bar command. |
+| `nixdesktop.session.notifications.enable` | bool | `false` | Run a notification daemon as a user service. |
+| `nixdesktop.session.notifications.command` | str | `"mako"` | Notification-daemon command. |
+| `nixdesktop.session.osd.enable` | bool | `false` | Run an OSD server as a user service. |
+| `nixdesktop.session.osd.command` | str | `"swayosd-server"` | OSD server command. |
+| `nixdesktop.session.patchbay.enable` | bool | `false` | Run a PipeWire patchbay as a user service. |
+| `nixdesktop.session.patchbay.command` | str | — | Patchbay invocation. |
+| `nixdesktop.session.patchbay.trayHostAvailable` | bool | — | Whether a StatusNotifierHost exists in the session. |
+| `nixdesktop.session.readinessBridge.enable` | bool | `false` | Run the compositor readiness bridge. |
+| `nixdesktop.session.readinessBridge.serviceName` | str | — | User-service name the launcher starts. |
+| `nixdesktop.session.readinessBridge.socketEnvironment` | str | — | Environment variable naming the compositor IPC socket. |
+| `nixdesktop.session.clipboardHistory.enable` | bool | `false` | Run the two cliphist watcher services. |
+| `nixdesktop.session.clipboardHistory.textCommand` | str | `"wl-paste --type text --watch cliphist store"` | Text-watcher invocation. |
+| `nixdesktop.session.clipboardHistory.imageCommand` | str | `"wl-paste --type image --watch cliphist store"` | Image-watcher invocation. |
+| `nixdesktop.session.idleAndLock.enable` | bool | `false` | Run the idle/lock daemon. |
+| `nixdesktop.session.idleAndLock.lockAfterSeconds` | null or positive int | `300` | Seconds of inactivity before locking. |
+| `nixdesktop.session.idleAndLock.lockAtStart` | bool | `false` | Lock the session at start. |
+| `nixdesktop.session.idleAndLock.lockAtStartCommandMode` | enum `foreground`, `daemonizing` | `"daemonizing"` | Process contract of the lock command at start. |
+| `nixdesktop.session.idleAndLock.suspendAfterSeconds` | null or positive int | `600` | Seconds of inactivity before suspending. |
+| `nixdesktop.session.idleAndLock.lockCommand` | str | `"swaylock"` | Screen-locker command name. |
+| `nixdesktop.session.idleAndLock.command` | null or str | `null` | Verbatim idle-daemon invocation; null assembles swayidle. |
+| `nixdesktop.session.polkitAgent.enable` | bool | `false` | Run a polkit authentication agent. |
+| `nixdesktop.session.polkitAgent.command` | str | — | Polkit agent invocation. |
+| `nixdesktop.session.polkitAgent.environment` | attrs of str | `{ GSK_RENDERER = "cairo"; }` | Environment for the agent process. |
+| `nixdesktop.session.keyring.enable` | bool | `false` | Run a secret-service provider. |
+| `nixdesktop.session.keyring.command` | null or str | `null` | Verbatim keyring-daemon invocation (escape hatch). |
+| `nixdesktop.session.keyring.oo7.enable` | bool | `false` | Use oo7 as the provider. |
+| `nixdesktop.session.keyring.oo7.command` | str | — | `oo7-daemon` invocation. |
+| `nixdesktop.session.keyring.oo7.renderDaemon` | bool | `true` | Whether this module renders the oo7 daemon unit itself. |
+| `nixdesktop.session.keyring.oo7.credential.enable` | bool | `false` | Load the encrypted unlock credential into the daemon unit. |
+| `nixdesktop.session.keyring.oo7.credential.name` | str | `"oo7.keyring-encryption-password"` | Credential ID. |
+| `nixdesktop.session.keyring.oo7.credential.path` | null or str | `null` | Path of the encrypted credential blob. |
+| `nixdesktop.session.keyring.oo7.credential.bootstrap.enable` | bool | `false` | Run the first-keyring bootstrap step. |
+| `nixdesktop.session.keyring.oo7.credential.bootstrap.keyringPath` | str | — | Keyring file to create if absent. |
+| `nixdesktop.session.keyring.oo7.credential.bootstrap.oo7CliCommand` | str | — | `oo7-cli` invocation. |
+| `nixdesktop.session.keyring.oo7.credential.bootstrap.daemonServiceName` | str | `"keyring"` | Bare name of the daemon unit to precede. |
+| `nixdesktop.session.keyring.oo7.credential.bootstrap.daemonTarget` | str | `"graphical-session.target"` | Target shared with the daemon unit. |
+| `nixdesktop.session.keyring.gnomeKeyring.enable` | bool | `false` | Use gnome-keyring-daemon as the provider. |
+| `nixdesktop.session.keyring.gnomeKeyring.command` | str | `"gnome-keyring-daemon --start --components=secrets"` | gnome-keyring-daemon invocation. |
+
+The module asserts that at most one keyring provider is enabled, that a credential bootstrap has
+the credential and provider it needs, and that an ordering cycle between session units does not
+exist.
+
+## Desk suite: `nixdesktop.desk`
+
+Declared by `home/desk-common.nix`, shared by `home/desk.nix` (`homeManagerModules.desk`, a
+compositor-session sink) and `home/desk-user.nix` (`homeManagerModules.deskUser`, a
+`default.target` user-service sink). Import exactly one of the two sinks.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.desk.cddc.enable` | bool | `false` | Run the cddc DDC/CI display sensor. |
+| `nixdesktop.desk.cddc.package` | package | — | The cddc package. |
+| `nixdesktop.desk.cddc.ddcutil` | str | `"ddcutil"` | ddcutil binary. |
+| `nixdesktop.desk.cddc.udevadm` | str | `"udevadm"` | udevadm binary. |
+| `nixdesktop.desk.cddc.displays` | list of submodule | `[]` | Displays to watch. |
+| `nixdesktop.desk.cddc.displays.<n>.id` | str | — | Name on the bus and in the journal. |
+| `nixdesktop.desk.cddc.displays.<n>.ddcModel` | str | — | ddcutil `--model` selector. |
+| `nixdesktop.desk.cddc.displays.<n>.ddcSerial` | str | — | ddcutil `--sn` selector. |
+| `nixdesktop.desk.cddc.displays.<n>.usbTriggers` | list of str | `[]` | USB IDs whose add/remove triggers a read. |
+| `nixdesktop.desk.cddc.configData` | attrs | computed (internal) | The configuration as data. |
+| `nixdesktop.desk.ckvm.enable` | bool | `false` | Run the ckvm device-ownership daemon. |
+| `nixdesktop.desk.ckvm.package` | package | — | The ckvm package. |
+| `nixdesktop.desk.ckvm.scrollmsg` | str | `"scrollmsg"` | Compositor IPC client. |
+| `nixdesktop.desk.ckvm.udevadm` | str | `"udevadm"` | udevadm binary. |
+| `nixdesktop.desk.ckvm.stateDir` | str | `"$XDG_RUNTIME_DIR/ckvm"` | Directory for held-off markers. |
+| `nixdesktop.desk.ckvm.dryRun` | bool | `false` | Log changes without making them. |
+| `nixdesktop.desk.ckvm.deskSocket` | null or absolute path | `null` | Serve the desk socket at this path. |
+| `nixdesktop.desk.ckvm.locations` | list of submodule | `[]` | Recognisable places, with a quorum and evidence. |
+| `nixdesktop.desk.ckvm.locations.<n>.id` | str | — | Location name. |
+| `nixdesktop.desk.ckvm.locations.<n>.need` | positive int | — | Number of evidence items that must match. |
+| `nixdesktop.desk.ckvm.locations.<n>.evidence` | non-empty list of submodule | — | Recognition evidence. |
+| `nixdesktop.desk.ckvm.locations.<n>.evidence.<m>.name` | str | — | Evidence name. |
+| `nixdesktop.desk.ckvm.locations.<n>.evidence.<m>.usb` | list of str | `[]` | USB IDs that must be present. |
+| `nixdesktop.desk.ckvm.locations.<n>.evidence.<m>.display` | null or str | `null` | Display identity that must be connected. |
+| `nixdesktop.desk.ckvm.locations.<n>.evidence.<m>.ssid` | null or str | `null` | Wi-Fi SSID the machine must be on. |
+| `nixdesktop.desk.ckvm.locations.<n>.evidence.<m>.gatewayMac` | null or str | `null` | Default gateway hardware address. |
+| `nixdesktop.desk.ckvm.displays` | list of submodule | `[]` | Displays to decide for. |
+| `nixdesktop.desk.ckvm.displays.<n>.id` | str | — | Name on the bus and in the journal. |
+| `nixdesktop.desk.ckvm.displays.<n>.cddcDisplay` | str | the `id` value | cddc's id for the same display. |
+| `nixdesktop.desk.ckvm.displays.<n>.output` | null or str | `null` | Compositor output identity; null publishes verdicts only. |
+| `nixdesktop.desk.ckvm.displays.<n>.foreignInputs` | non-empty list of str | — | Monitor input codes meaning "another machine". |
+| `nixdesktop.desk.ckvm.displays.<n>.dockUsb` | list of str | `[]` | USB IDs of the dock following the monitor's KVM. |
+| `nixdesktop.desk.ckvm.configData` | attrs | computed (internal) | The configuration as data. |
+| `nixdesktop.desk.cwhr.enable` | bool | `false` | Run the cwhr presence daemon. |
+| `nixdesktop.desk.cwhr.package` | package | — | The cwhr package. |
+| `nixdesktop.desk.cwhr.deskSocket` | null or absolute path | `null` | ckvm desk socket to read. |
+| `nixdesktop.desk.cwhr.clckControl` | null or absolute path | `null` | clck kioskd control socket. |
+| `nixdesktop.desk.cwhr.device` | null or str | `null` | ckvm device id meaning "the KVM is here". |
+| `nixdesktop.desk.kioskd.enable` | bool | `false` | Run the lock-less kiosk daemon. |
+| `nixdesktop.desk.kioskd.package` | package | — | Package providing `bin/clck`. |
+| `nixdesktop.desk.kioskFeed.enable` | bool | `false` | Run a cksk instance feeding kioskd's live socket. |
+| `nixdesktop.desk.kioskFeed.package` | package | — | Package providing `bin/cksk`. |
+| `nixdesktop.desk.kioskFeed.socket` | str | `"%t/clck-live.sock"` | kioskd live frame socket. |
+| `nixdesktop.desk.units` | attrs of submodule | `{}` (internal) | The enabled tools' units as data; each entry has `command`, `description`, `after`, `environment`, `partOf`. |
+
+## Component modules
+
+### waybar — `nixdesktop.waybar`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.waybar.enable` | bool | `false` | Write waybar configuration. |
+| `nixdesktop.waybar.settings` | attrs | `{}` | Top-level waybar config, serialised to JSON. |
+| `nixdesktop.waybar.modules` | attrs | `{}` | Module definitions, serialised to `modules.json`. |
+| `nixdesktop.waybar.style` | lines | `""` | Raw CSS for `style.css`. |
+
+### mako — `nixdesktop.mako`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.mako.enable` | bool | `false` | Write mako configuration. |
+| `nixdesktop.mako.settings` | attrs of null or (str, int or bool) | `{}` | mako config; null renders a bare flag. |
+
+### ironbar — `nixdesktop.ironbar`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.ironbar.enable` | bool | `false` | Write ironbar configuration. |
+| `nixdesktop.ironbar.settings` | TOML value | `{}` | The whole `config.toml`, serialised verbatim. |
+| `nixdesktop.ironbar.style` | lines | `""` | Raw CSS for `style.css`; empty writes no file. |
+| `nixdesktop.ironbar.scripts` | attrs of lines | `{}` | Executable helper scripts. |
+| `nixdesktop.ironbar.assets` | attrs of lines | `{}` | Non-executable companion files. |
+| `nixdesktop.ironbar.launcherSettings` | null or JSON value | `null` | Optional JSON for `cbar/launcher.json`; null writes no file. |
+| `nixdesktop.ironbar.configDir` | str | computed (read-only) | Where this module puts its files. |
+| `nixdesktop.ironbar.scriptsDir` | str | computed (read-only) | Where `scripts` land. |
+
+### swaync — `nixdesktop.swaync`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.swaync.enable` | bool | `false` | Write SwayNotificationCenter configuration. |
+| `nixdesktop.swaync.settings` | attrs | `{}` | The whole `config.json`, serialised verbatim. |
+| `nixdesktop.swaync.style` | lines | `""` | Raw CSS for `style.css`; empty writes no file. |
+
+### swaylock — `nixdesktop.swaylock`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.swaylock.enable` | bool | `false` | Write swaylock configuration. |
+| `nixdesktop.swaylock.settings` | attrs of null or (str, int or bool) | `{}` | swaylock config; null renders a bare flag. |
+
+### nwg-dock — `nixdesktop.nwgDock`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.nwgDock.enable` | bool | `false` | Write nwg-dock configuration and render its invocation. |
+| `nixdesktop.nwgDock.package` | str | `"nwg-dock"` | Executable as it appears in the rendered command. |
+| `nixdesktop.nwgDock.style` | lines | `""` | Raw CSS for `style.css`; empty writes no file. |
+| `nixdesktop.nwgDock.icons` | attrs of lines | `{}` | Replacement SVG files. |
+| `nixdesktop.nwgDock.iconSyncCommand` | str | computed (read-only) | Command that installs the replacement icons. |
+| `nixdesktop.nwgDock.systemImageDir` | str | `"/usr/share/nwg-dock/images"` | Directory nwg-dock reads images from. |
+| `nixdesktop.nwgDock.autohide` | bool | `true` | Render `-d` (autohide). |
+| `nixdesktop.nwgDock.hotspotDelay` | null or int | `null` | Render `-hd` in milliseconds. |
+| `nixdesktop.nwgDock.position` | enum `bottom`, `top`, `left` | `"bottom"` | Render `-p`. |
+| `nixdesktop.nwgDock.iconSize` | positive int | `48` | Render `-i`. |
+| `nixdesktop.nwgDock.output` | null or str | `null` | Render `-o` to pin the dock to one output. |
+| `nixdesktop.nwgDock.launcher` | bool | `true` | Show the launcher button. |
+| `nixdesktop.nwgDock.launcherPosition` | enum `start`, `end` | `"end"` | Render `-lp`. |
+| `nixdesktop.nwgDock.launcherCommand` | null or str | `null` | Render `-c`. |
+| `nixdesktop.nwgDock.workspaceSwitcher` | bool | `true` | Show the workspace switcher. |
+| `nixdesktop.nwgDock.layer` | null or enum `overlay`, `top`, `bottom` | `null` | Render `-l`. |
+| `nixdesktop.nwgDock.extraArgs` | list of str | `[]` | Further nwg-dock flags, appended verbatim. |
+| `nixdesktop.nwgDock.command` | str | computed (read-only) | The rendered invocation. |
+
+### eww — `nixdesktop.eww`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.eww.enable` | bool | `false` | Write eww configuration. |
+| `nixdesktop.eww.yuck` | lines | `""` | Raw `eww.yuck` content. |
+| `nixdesktop.eww.scss` | lines | `""` | Raw `eww.scss` content. |
+| `nixdesktop.eww.scripts` | attrs of lines | `{}` | Executable helper scripts. |
+
+### foot — `nixdesktop.foot`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.foot.enable` | bool | `false` | Write foot configuration. |
+| `nixdesktop.foot.font` | str | — | Font family, without a size component. |
+| `nixdesktop.foot.fontSize` | positive number | `8` | Font size in points. |
+| `nixdesktop.foot.dpiAware` | bool | `false` | Render `dpi-aware`. |
+| `nixdesktop.foot.padding.horizontal` | unsigned int | `2` | Horizontal padding in pixels. |
+| `nixdesktop.foot.padding.vertical` | unsigned int | `2` | Vertical padding in pixels. |
+| `nixdesktop.foot.scrollbackLines` | unsigned int | `1000` | Scrollback history length. |
+| `nixdesktop.foot.colors.dark` | palette submodule | Breeze Dark | Palette rendered into `[colors-dark]`. |
+| `nixdesktop.foot.colors.light` | null or palette submodule | `null` | Palette rendered into `[colors-light]`. |
+| `nixdesktop.foot.colors.initialTheme` | enum `dark`, `light` | `"dark"` | `initial-color-theme`. |
+| `nixdesktop.foot.colors.<dark\|light>.background` | str matching six hex digits | — | Background colour. |
+| `nixdesktop.foot.colors.<dark\|light>.foreground` | str matching six hex digits | — | Foreground colour. |
+| `nixdesktop.foot.colors.<dark\|light>.regular` | list of exactly 8 colours | — | ANSI colours 0–7. |
+| `nixdesktop.foot.colors.<dark\|light>.bright` | list of exactly 8 colours | — | Bright ANSI colours 0–7. |
+| `nixdesktop.foot.settings` | attrs of attrs of (str, int, float or bool) | `{}` | Additional foot.ini sections and keys. |
+
+### thunar — `nixdesktop.thunar`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.thunar.enable` | bool | `false` | Write Thunar custom actions. |
+| `nixdesktop.thunar.customActions` | attrs of submodule | one `Open Terminal Here` action | The whole `uca.xml` action set. |
+| `nixdesktop.thunar.customActions.<name>.name` | str | — | Context-menu label. |
+| `nixdesktop.thunar.customActions.<name>.command` | str | — | Command to run (no shell unless wrapped). |
+| `nixdesktop.thunar.customActions.<name>.id` | str | `"nixdesktop-<name>"` | The action's `<unique-id>`. |
+| `nixdesktop.thunar.customActions.<name>.description` | str | `""` | Tooltip text. |
+| `nixdesktop.thunar.customActions.<name>.icon` | str | `""` | Icon name or path. |
+| `nixdesktop.thunar.customActions.<name>.patterns` | list of str | `[ "*" ]` | Filename glob patterns. |
+| `nixdesktop.thunar.customActions.<name>.fileTypes` | list of `directories`, `audio-files`, `image-files`, `other-files`, `text-files`, `video-files` | all six | Selection types the action appears for. |
+| `nixdesktop.thunar.customActions.<name>.startupNotify` | bool | `false` | Emit `<startup-notify/>`. |
+| `nixdesktop.thunar.customActions.<name>.range` | null or str | `null` | Selection-count restriction. |
+| `nixdesktop.thunar.customActions.<name>.submenu` | null or str | `null` | Submenu name. |
+
+### noctalia — `nixdesktop.noctalia`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.noctalia.enable` | bool | `false` | Enable the noctalia supplement and its upstream module settings. |
+| `nixdesktop.noctalia.networkWidget` | bool | `true` | Include the network widget in the default bar layout. |
+| `nixdesktop.noctalia.settings` | attrs | `{}` | Extra noctalia settings merged over the default bar layout. |
+
+### startup — `nixdesktop.startup`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.startup` | list of str | `[]` | Raw shell commands a compositor module should run at session start. |
+
+## Minimal usage
+
+The flake input is referred to as `inputs.nixdesktop`. On a NixOS host, import the policy and the
+NixOS backend together; the backend reads the option the policy declares.
 
 ```nix
-# consumer (a hub), pairing nixdesktop with ciri via nixciri, on NixOS
 {
   imports = [
-    inputs.nixciri.nixosModules.ciri
     inputs.nixdesktop.nixosModules.desktop
     inputs.nixdesktop.nixosModules.backend
   ];
 
   nixdesktop.desktop = {
     enable = true;
-    compositor = "ciri";      # or "scroll" — must match whatever the compositor repo expects
+    compositor = "niri";
     fileManager = "thunar";
     polkitAgent = "soteria";
   };
-  programs.ciri.enable = true;
-  nixdesktop.nixosBackend.enable = true;
 
-  # Home Manager separately imports nixciri.homeManagerModules.ciri and the
-  # desired nixdesktop shared-component modules.
+  nixdesktop.nixosBackend.enable = true;
 }
 ```
 
-## Modules
+A session instance and its launcher are separate opt-in modules. The compositor integration
+supplies the `nixdesktop.launcher.compositors.<name>` descriptor.
 
-| Module | Class | Owns |
-|---|---|---|
-| `desktop` | system-manager / NixOS | shared role policy plus the selected compositor fact; publishes compositor-free `nixdesktop.want` |
-| `backend` | NixOS | resolves `nixdesktop.want` into `environment.systemPackages`, plus the real NixOS options a role needs to actually work (`xdg.portal`, `services.gvfs`, `programs.thunar`, `services.tumbler`, `services.keyd`); nixarch ships the Arch/CachyOS one |
-| `homeManagerModules.session` | home-manager | turns bar/notifier/osd/patchbay/idle/polkit/keyring into systemd user services |
-| `homeManagerModules.waybar` | home-manager | bar config + style (GTK3) |
-| `homeManagerModules.mako` | home-manager | notification daemon config |
-| `homeManagerModules.ironbar` | home-manager | bar config + style + helper scripts, plus optional JSON settings for an embedded matrix launcher (GTK4 — renders at a fractional output's real scale, where GTK3 is downsampled from the next integer one) |
-| `homeManagerModules.swaync` | home-manager | notification daemon + control-centre config and style; the only one of the four that publishes an unread count a bar can read |
-| `homeManagerModules.swaylock` | home-manager | lock screen appearance |
-| `homeManagerModules.nwgDock` | home-manager | dock: CSS, replacement icons, and the rendered command line (nwg-dock configures most of itself through argv, not a file) |
-| `homeManagerModules.eww` | home-manager | widget toolkit scaffolding |
-| `homeManagerModules.foot` | home-manager | terminal config (font, geometry, scrollback, palette) — the config for the `terminal` role, never the terminal |
-| `homeManagerModules.thunar` | home-manager | Thunar's custom actions (`uca.xml`), the one Thunar surface a config manager may own |
-| `homeManagerModules.noctalia` | home-manager | supplement to noctalia's own upstream module (see below) |
-| `homeManagerModules.startup` | home-manager | the `nixdesktop.startup` contract — see below |
+```nix
+{
+  imports = [
+    inputs.nixdesktop.nixosModules.session
+    inputs.nixdesktop.nixosModules.launcher
+  ];
 
-There is no `homeManagerModules.default`. That framing no longer holds: every
-module above is an independent, separately opt-in component, and none of them is the obvious
-thing every consumer wants — picking one anyway would misrepresent it as this repo's primary
-artifact. Import the ones you actually want by name.
+  nixdesktop.sessions.primary = {
+    compositor = "scroll";
+    user = "user";
+    delivery = "seated";
+    environment = "primary";
+    vt = 1;
+    renderer = "software";
+  };
+}
+```
 
-### Embedded launcher configuration
+A home-manager consumer imports only the components it wants, for example:
 
-`nixdesktop.ironbar.launcherSettings` optionally writes arbitrary JSON to
-`$XDG_CONFIG_HOME/cbar/launcher.json`, the current runtime contract for an Ironbar-compatible
-panel with the matrix launcher embedded. It is intentionally separate from Ironbar's TOML: the
-bar and launcher have independent schemas and failure boundaries, so a missing or invalid launcher
-file cannot invalidate the bar configuration. The default is `null`, which writes no launcher
-file and leaves existing consumers' generated output unchanged. The option only generates config;
-it neither installs a package nor creates a service.
+```nix
+{
+  imports = [
+    inputs.nixdesktop.homeManagerModules.session
+    inputs.nixdesktop.homeManagerModules.waybar
+    inputs.nixdesktop.homeManagerModules.foot
+  ];
 
-## The startup contract
+  nixdesktop.session.enable = true;
+  nixdesktop.session.bar.enable = true;
 
-Nothing in this repo spawns anything at session start on its own — that would require knowing a
-compositor's own startup syntax, which is exactly the coupling this repo avoids. Instead,
-`nixdesktop.startup` (`home/startup.nix`, also exported standalone as `homeManagerModules.startup`
-for a compositor module to depend on alone) is a plain list of raw shell-command strings that any
-nixdesktop module can append to when it needs something running at session start —
-`homeManagerModules.noctalia` is the one example today. A compositor module is expected to read
-`config.nixdesktop.startup` and wrap each entry in its own native startup syntax (ciri's
-`spawn-sh-at-startup "<command>"` form, scroll's equivalent, ...). nixdesktop never assumes which
-syntax that is; the list holds plain commands so the same list works unmodified no matter which
-compositor module ends up consuming it.
+  nixdesktop.waybar.settings = {
+    layer = "top";
+    modules-right = [ "tray" "clock" ];
+  };
 
-## Defaults are evidence, not taste
+  nixdesktop.foot.font = "monospace";
+}
+```
 
-Every default is the CPU-rendered option in its category. GPU scene-graph toolkits (GTK4/GSK,
-Qt Quick/QML) and compositor effects layers cost real, permanent VRAM for work CPU-side toolkits
-do for free — measured at ~860–930 MB versus ~83–131 MB for an equivalent stack doing the
-identical job. That matters on any machine whose GPU memory is shared with real work, and it
-holds regardless of which compositor fills the `compositor` role.
+Neither the policy layer nor the shared-component layer installs software. A platform backend
+reads `nixdesktop.want` and materializes the roles: this repo ships the NixOS backend, and nixarch
+ships the Arch/CachyOS backend. The selected compositor is deliberately not one of those roles;
+its integration product owns its runtime.
 
-Two defaults cut against the obvious pick as a result:
+## Startup contract
 
-- **`fileManager = "thunar"`**, not nautilus — Thunar is GTK3, Nautilus is GTK4.
-- **`polkitAgent = "soteria"`**, not polkit-kde-agent — Soteria is a maintained Rust/GTK4 agent
-  with no desktop-environment stack, and its service uses `GSK_RENDERER=cairo` to stay CPU-side.
-
-Full method, numbers and the measurement trap that invalidated the first run:
-[`studies/rendering-cost.md`](studies/rendering-cost.md).
-
-This is emphatically not a claim that GPU rendering is disqualifying — only that the cost is real
-and worth knowing. Every one of these is a plain option so the trade stays yours.
-
-## Sharp edges worth knowing before you hit them
-
-- **A missing polkit agent fails silently.** Many Wayland compositors (niri among them) do not
-  process XDG autostart, so an agent needs an explicit spawn — that is the compositor module's
-  job (nixciri's own polkit wiring, for instance), not nixdesktop's; nixdesktop only declares the
-  `polkitAgent` role, and a platform backend resolves it to a real binary path
-  (`modules/nixos-backend.nix` via `lib/nixos-roles.nix`'s `polkitAgents.<name>.command`).
-- **Polkit refuses to register an agent from a seatless session.** A compositor started as a bare
-  systemd `--user` unit has no logind seat, and *every* agent then fails identically. Fix the
-  session's seat, not the agent.
-- **Two secret-service providers will race.** Only ever run one; the symptom is applications
-  intermittently losing stored secrets.
-- **A notification daemon left installed can still win the D-Bus name** via its own
-  service-activation file, even if never spawned. To hand notifications to a full shell, set
-  `notifications = null` — do not merely stop spawning it.
-- **On NixOS, "installed" and "working" are different claims for half the desktop.** gvfs in a
-  package list resolves no uri scheme and mounts nothing; an unwrapped Thunar loads no thunarx
-  plugin and its D-Bus activation still names the plugin-less binary; a portal backend that is not
-  in `xdg.portal.extraPortals` is invisible to portal requests. All silent. That is why the NixOS
-  backend writes real options rather than package lists for those roles — and why
-  `nixdesktop.desktop.gvfsBackends` is a deliberate no-op on NixOS (nixpkgs builds one gvfs with
-  smb/nfs/mtp/gphoto2 compiled in) while on Arch it is four separate packages.
+Nothing in this repo spawns anything at session start on its own, because that would require
+knowing a compositor's own startup syntax. `nixdesktop.startup` (`home/startup.nix`, also exported
+standalone as `homeManagerModules.startup`) is a list of raw POSIX shell-command strings. Modules
+that need something running at session start append to it; `homeManagerModules.noctalia` is one
+example. A compositor module is expected to read `config.nixdesktop.startup` and wrap each entry
+in its own native startup syntax.
 
 ## noctalia
 
-`homeManagerModules.noctalia` is a **supplement**, not a replacement for noctalia's own module — it adds
-the EGL-vendor-ICD fix a nix-built GPU client needs on a non-NixOS host, plus startup wiring (via
-the startup contract above, not a compositor-specific option). noctalia is deliberately *not* a
-flake input here: inputs are fetched on every evaluation, so declaring it would put a QML shell in
-the closure of every consumer, including the majority running waybar. Add it as your own input and
-import both:
+`homeManagerModules.noctalia` is a supplement to noctalia's own upstream home-manager module, not a
+replacement. It supplies the EGL-vendor-ICD fix that a nix-built GPU client needs on a non-NixOS
+host, plus startup wiring through the startup contract. noctalia is not a flake input here; add it
+as your own input and import both modules together:
 
 ```nix
-imports = [ inputs.noctalia.homeModules.default inputs.nixdesktop.homeManagerModules.noctalia ];
+imports = [
+  inputs.noctalia.homeModules.default
+  inputs.nixdesktop.homeManagerModules.noctalia
+];
 ```
 
-## Status
+## Relation to sibling repositories
 
-Early. Originally extracted from [nixarch][nixarch], where these modules grew before this repo
-split off — nixarch's remit is making an Arch box Nix-manageable, and a Wayland desktop is a
-different domain that happens to have started life there. Compositor-specific configuration lives
-in [nixciri][nixciri] or nixscroll, so nixdesktop remains genuinely compositor-neutral — usable by
-nixciri, nixscroll, or a compositor that doesn't
-exist yet. The option surface will keep moving as the desktop does; there are no compatibility
-shims at this stage.
+The flake takes these non-nixpkgs inputs:
 
-[nixarch]: https://github.com/corbet-nix/nixarch-corbet-ch
-[nixciri]: https://github.com/corbet-nix/nixciri-corbet-ch
+| Input | Source | Used for |
+|---|---|---|
+| `home-manager` | upstream | Check-only: evaluating the serialized systemd user units produced by the session module. |
+| `nixhost` | family repo | `lib.probeFact` / `lib.collectProbes` only; the session and launcher modules read `nixhost` facts defensively through them. |
+| `system-manager` | upstream | Check-only: `lib.makeSystemConfig`, so checks can build a real system-manager configuration. |
+
+No sibling `nix*` repository lists this repo as a flake input. Compositor integrations such as
+nixciri and nixscroll are composed alongside nixdesktop by a host configuration (a hub), not
+imported through this flake. The `nixdisplay.{monitors,layouts}` namespace is owned by the sibling
+repo nixdisplay; `modules/session.nix` reads `nixdisplay.layouts` through `lib.probeFact` when
+nixdisplay is composed, and evaluates normally when it is not.
+
+The NixOS backend lives in this repo because resolving roles to nixpkgs attributes needs no
+platform-specific package knowledge beyond nixpkgs itself. The Arch/CachyOS backend lives in
+nixarch, because resolving a role to a pacman package name requires knowing Arch's repositories.
+
+## Defaults
+
+The policy defaults are the CPU-rendered option in each category, because GPU scene-graph toolkits
+cost VRAM for work a CPU-side toolkit does for free. Two consequences are visible in the table
+above: `fileManager` defaults to Thunar rather than Nautilus, and `polkitAgent` defaults to Soteria
+rather than polkit-kde-agent. Full method and numbers are in
+[`studies/rendering-cost.md`](studies/rendering-cost.md).
+
+## Checks
+
+`checks.<system>.<name>` are evaluation and rendering checks. `nix flake check` verifies that the
+module outputs are modules but does not evaluate them on its own; these checks do.
+
+| Check | Verifies |
+|---|---|
+| `idle-assembly` | The swayidle invocation assembled by `home/session.nix`. |
+| `keyring` | The keyring provider assembly, the exactly-one-provider assertion, and the credential wiring. |
+| `oo7-provisioning` | The system-level oo7 modules: credential provisioning and keyring-file bootstrap. |
+| `patchbay` | The patchbay unit shape and the StatusNotifierItem-host warning. |
+| `session-restart-backoff` | That `RestartSec=` and the start-limit pair land in the rendered unit's correct sections. |
+| `desk` | That `home/desk.nix` turns consumer host data into the tools' JSON configuration and one unit each, plus the kiosk units. |
+| `session-ordering-cycles` | The ordering-cycle guard in `home/session.nix`. |
+| `foot-config` | The rendered `foot.ini`: palette flattening, boolean spelling, section names, and the restated-key assertions. |
+| `thunar-actions` | The rendered `uca.xml`, including a `<unique-id>` on every action. |
+| `gtk4-shell` | The ironbar and swaync file generators and the `unsetEnvironment` plumbing they use. |
+| `file-manager` | A real NixOS system: that the file-manager role sets `programs.thunar`, `services.gvfs` and `services.tumbler`, not merely a package list. |
+| `input-substrate` | A real NixOS system: that the `input` role enables `services.keyd`. |
+| `asset-roles` | A real NixOS system: that the five package-only roles reach `environment.systemPackages` and unfilled roles do not. |
+| `session-devices` | The device sets derived from `nixhost` and the session assertions, including renamed-leaf decoys. |
+| `launcher` | A real NixOS system and a real system-manager configuration: seated versus headless unit shapes, VT handling, and `WLR_DRM_DEVICES` from colon-free paths. |
+| `theming-environment` | A real system-manager configuration: the `environment.etc.environment` write. |
+
+`checks/support.nix` is a shared helper, not a check output.
+
+The repository's CI selects checks through `.ci/ccid.toml` and runs them with the pinned ccid
+runner via `.ci/run-cached.sh`. The `verify` job selects `native`, `list` and `lock-start`; the
+`heavy` job selects `all-systems` and is dispatch-only. The generated Forgejo workflows are
+`.forgejo/workflows/ci.yml` and `.forgejo/workflows/heavy.yml`. `nix flake check` evaluates the
+`checks` outputs directly.
 
 ## Licence
 
