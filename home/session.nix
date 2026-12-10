@@ -87,10 +87,9 @@
 #     a plain target goes active instantly. There is no unit anywhere in that chain that waits for
 #     the socket, so `After=graphical-session.target` resolves the moment the fork happens.
 #
-# WHAT THAT COSTS, MEASURED (the laptop, a seated scroll session, 2026-08-10). The user units
-# started at 12:43:46; `/usr/bin/scroll`, the compositor every one of them connects to, started at
-# 12:43:47 -- a full second LATER. Every component ran against a Wayland socket that did not exist
-# yet and failed. That alone should have been survivable, since retrying is precisely what
+# WHAT THAT COSTS, MEASURED (a seated scroll session). The user units started a full second
+# BEFORE `/usr/bin/scroll`, the compositor every one of them connects to. Every component ran
+# against a Wayland socket that did not exist yet and failed. That alone should have been survivable, since retrying is precisely what
 # `Restart=on-failure` is for -- except that this file configured nothing else, and systemd's own
 # unconfigured defaults are `RestartSec=100ms`, `StartLimitBurst=5`, `StartLimitIntervalSec=10s`.
 # Five attempts spaced 100ms apart fit inside HALF A SECOND, so every component spent its entire
@@ -133,7 +132,7 @@
 # seat -- that module's own header) precisely BYPASSING the packaged `--user niri.service` this
 # section describes. Nothing else was ever going to start it or its target, so on a seated host
 # every component below sits dead for the whole session until `readinessBridge` (below) closes
-# that gap -- see its own header for the full mechanism, measured live 2026-08-02.
+# that gap -- see its own header for the full mechanism, measured live.
 #
 # LEAN BY DESIGN, same doctrine as the other home/*.nix modules: `services.<name>` is the
 # mechanism (arbitrary command -> systemd unit), and the named blocks below (`bar`, `notifications`,
@@ -490,8 +489,8 @@ let
     # (this unit's own `loadCredentialEncrypted` below reuses the SAME credential the daemon
     # itself loads -- one credential, two readers, see that option's own header). Nested double
     # quotes inside `$( )` are ordinary POSIX shell (the inner pair opens its own quoting context),
-    # not an escaping bug -- proved live on three hosts already using this exact idiom, each in
-    # its own private per-host config in the infra checkout this ports from.
+    # not an escaping bug -- proved live on several hosts already using this exact idiom, each in
+    # its own per-host configuration.
     + " -s \"$(cat \"$CREDENTIALS_DIRECTORY/${credentialName}\")\""
     + " repair";
 
@@ -516,7 +515,7 @@ let
   # plain-argv path, since there `$FOO`/`${FOO}` expansion against this unit's own `Environment=`
   # is a legitimate systemd feature a consumer may want, and there is no shell downstream to
   # double-interpret it.
-  # `/bin/sh`, ABSOLUTE, NOT bare `sh` -- verified live, the server (NixOS), 2026-08-03. A
+  # `/bin/sh`, ABSOLUTE, NOT bare `sh` -- verified live on NixOS. A
   # persistent `--user` unit's own `ExecStart=` binary-name lookup for a NON-absolute command is
   # systemd's OWN internal search over a small compiled-in default list (`systemd.exec(5)`), and
   # that search NEVER consults the unit's own $PATH -- neither its `Environment=` nor the
@@ -1144,7 +1143,7 @@ in
                   itself calls `systemd-notify`: that call runs as a CHILD of the shell (the shell is
                   MAINPID, not the notifier), so its READY=1 message arrives from a PID the default
                   `"main"` access silently ignores -- proved live (`systemd-run --user` scratch-unit
-                  experiment, 2026-08-02): an otherwise identical unit, only `NotifyAccess=` changed,
+                  experiment): an otherwise identical unit, only `NotifyAccess=` changed,
                   and the `"main"`-access version timed out waiting for a notification that had, in
                   fact, already arrived a second earlier. `readinessBridge`, below, is the one
                   consumer today.
@@ -1470,7 +1469,7 @@ in
     # legitimate transitional state (the exact state the operator described moving through) rather
     # than a misconfiguration this module should refuse to build.
     #
-    # ── THE TOOL CHOICE, RESEARCHED, NOT ASSUMED (verified 2026-08-01) ────────────────────────
+    # ── THE TOOL CHOICE, RESEARCHED, NOT ASSUMED ────────────────────────────────────────────
     # This repo names no package (see the file header: "package names ... are platform-specific"),
     # but it does record the one capability fact that should drive whichever tool a consumer picks,
     # because getting this wrong produces a tool that LOOKS right and then cannot do what was
@@ -1488,7 +1487,7 @@ in
     # it is the one thing only a patchbay-shaped tool, never a mixer-shaped one, can do at all.
     #
     # Two well-known implementations of that shape were compared for this repo (checked live
-    # against both projects' own upstream repositories on 2026-08-01, not assumed from memory): one
+    # against both projects' own upstream repositories, not assumed from memory): one
     # is written in Rust/GTK4 and was DROPPED from nixpkgs in March 2026 as upstream-unmaintained (a
     # maintainer ping went unanswered; a dependency audit found an open RUSTSEC advisory in a
     # transitive crate), then briefly reinstated in May 2026 alongside a single 0.6.2 release, with
@@ -1851,7 +1850,7 @@ in
 
         # ── renderDaemon: WHETHER THIS MODULE OWNS THE DAEMON UNIT AT ALL ─────────────────────────
         #
-        # THE BUG THIS OPTION EXISTS TO NAME, MEASURED LIVE (the workstation, 2026-08-03). The
+        # THE BUG THIS OPTION EXISTS TO NAME, MEASURED LIVE. The
         # pacman `oo7` package installs its OWN `--user` unit at the identical bare name this
         # module's own `keyring` entry uses for a DIFFERENT unit
         # (`/usr/lib/systemd/user/oo7-daemon.service`, `[Install] WantedBy=default.target`,
@@ -1981,13 +1980,12 @@ in
           # ── bootstrap: THE FIRST-KEYRING GAP, MEASURED, NOT ASSUMED CLOSED BY THE CREDENTIAL ──
           #
           # THE GAP. A daemon that can read its unlock credential still cannot conjure a keyring to
-          # unlock out of nothing. Measured live (this module's own private per-host predecessor in
-          # the infra checkout this ports from, before nixdesktop carried any answer of its own):
-          # on a data directory with no keyring file present, oo7-daemon 0.6.0 logs `Unlocking session keyring with
-          # user's systemd credentials` (it DID read the credential), immediately followed by `No
-          # default collection found, creating 'Login' keyring` / `Keyring file not found, creating
-          # a new one` / `Created default 'Login' collection (locked)` -- i.e. the credential is
-          # read and then simply has nothing to unlock, so the daemon falls back to an in-memory
+          # unlock out of nothing. Measured live (an earlier per-host configuration, before nixdesktop
+          # carried any answer of its own): on a data directory with no keyring file present,
+          # oo7-daemon 0.6.0 logs `Unlocking session keyring with user's systemd credentials` (it
+          # DID read the credential), immediately followed by `No default collection found,
+          # creating 'Login' keyring` / `Keyring file not found, creating a new one` / `Created
+          # default 'Login' collection (locked)` -- i.e. the credential is read and then simply has nothing to unlock, so the daemon falls back to an in-memory
           # LOCKED placeholder collection (`oo7::file::locked_keyring`, a distinct type from a real
           # file-backed `Keyring` a password can unlock) that stays `Locked = true` regardless.
           # `oo7-cli unlock -s ""` against it fails outright (`Keyring file doesn't support
@@ -2098,9 +2096,9 @@ in
                 never created as a silent no-op, so a stale `"keyring"` left behind after flipping
                 `renderDaemon` to `false` does not break the build, it just silently stops closing
                 the gap this whole mechanism exists for -- `config.assertions` below catches
-                exactly that one combination, and `checks/oo7-convergence.nix` (the infra checkout)
-                proves it against each host's own real rendered config, not merely against this
-                option's own default.
+                exactly that one combination, and `checks/oo7-convergence.nix` (a consuming
+                configuration) proves it against each host's own real rendered config, not merely
+                against this option's own default.
               '';
             };
 
@@ -2329,7 +2327,7 @@ in
         # options, and `daemonServiceName`'s own doc for exactly why getting this wrong does NOT
         # fail loudly on its own (a `Before=` edge onto a unit that is never created is a silent
         # systemd no-op, not an error) -- this assertion is what turns it into a named build failure
-        # instead. `checks/oo7-convergence.nix` (the infra checkout) re-proves the same invariant
+        # instead. `checks/oo7-convergence.nix` (a consuming configuration) re-proves the same invariant
         # against each host's own real rendered config, not merely against this option's own default.
         {
           assertion =

@@ -7,7 +7,7 @@
 # generating this credential means writing a root-owned encryption operation whose OUTPUT then has
 # to be handed over (`chown`) to a user who is not the one running it. That is inherently a
 # system-layer act on every host that has ever needed it, and every one of those hosts hand-rolled
-# it independently, in its own private per-host config in the infra checkout this ports from —
+# it independently, in its own per-host configuration —
 # this file is the mechanism, so the next host only supplies values.
 #
 # ONE MODULE, BOTH PLANES, NO SPLIT NEEDED. Unlike the keyring-bootstrap half of this same problem
@@ -22,9 +22,8 @@
 # `systemd.services` and still not need a plane split.
 #
 # ── THE THREE MEASURED FACTS THIS SCRIPT ENCODES (all cost real debugging time on a live host;
-# see this module's own private per-host predecessor's "oo7: values the keyring block below needs
-# by name" and "CREDENTIAL DELIVERY, MEASURED, NOT ASSUMED" comments in the infra checkout for the
-# full account of each, including exact error text) ─────────────────────────────────────────────
+# the per-host configurations this module replaces carried the full account of each, including
+# exact error text) ─────────────────────────────────────────────
 #
 #   1. THE CREDENTIAL MUST LIVE IN THE USER'S OWN `~/.config/credstore.encrypted/`, NEVER THE
 #      SYSTEM-WIDE `/etc/credstore.encrypted/`. A `--user` unit's `ImportCredential=`/

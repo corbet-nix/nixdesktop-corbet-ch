@@ -276,7 +276,7 @@ else
     # `/dev/random`, `/dev/urandom` for free (systemd.resource-control(5)) -- what it does NOT admit,
     # and what a graphical session concretely needs on top, is a way for whatever terminal emulator
     # this session's user launches to allocate a pty, and a way for libinput to read the raw
-    # peripherals. Verified live against `/proc/devices` on the server (2026-07-31), so this list
+    # peripherals. Verified live against `/proc/devices`, so this list
     # names exactly what is actually registered rather than a guess:
     #
     #   1 mem      -- covers null/zero/full/random/urandom; already granted by `closed` above, not
@@ -498,7 +498,7 @@ else
             # gated behind an `lib.optional`.
             "XDG_CURRENT_DESKTOP=${entry.currentDesktop}"
             # `PATH`, WITHOUT WHICH `spawn "fuzzel"`-SHAPED BARE NAMES SILENTLY GO NOWHERE -- MEASURED
-            # LIVE, NOT ASSUMED (2026-08-02). This unit's Environment= is rendered AFTER whichever
+            # LIVE, NOT ASSUMED. This unit's Environment= is rendered AFTER whichever
             # base PATH the plane's own systemd machinery injects by default (confirmed by reading the
             # rendered unit: a `PATH=` line naming only nix-store coreutils/findutils/gnugrep/gnused/
             # systemd-minimal -- correct for THIS unit's own `ExecStart`, which this file's header
@@ -581,7 +581,7 @@ else
         # sits `inactive (dead)` for the entire session (`RefuseManualStart=yes` on the target
         # itself forbids fixing this by hand, too -- a REAL shipped systemd unit,
         # `/usr/lib/systemd/user/graphical-session.target`, not this repo's own invention). Measured
-        # live, on the laptop and the workstation, 2026-08-02: an empty screen, a perfectly
+        # live, on seated hosts: an empty screen, a perfectly
         # healthy compositor underneath it, and every home/session.nix component ordered
         # `After=graphical-session.target` -- the bar, notifications, the idle daemon, clipboard
         # history, the polkit agent, the keyring -- dead for the whole session, with nothing
@@ -600,7 +600,7 @@ else
         # (`drm_setmaster_ioctl` returns -EBUSY the instant a second master opens the same device,
         # this file's header, "SEATING IS CGROUP-STRUCTURAL") rather than a harmless duplicate.
         #
-        # THE `+` PREFIX IS REQUIRED, NOT OPTIONAL -- MEASURED LIVE, NOT ASSUMED (2026-08-02), AND
+        # THE `+` PREFIX IS REQUIRED, NOT OPTIONAL -- MEASURED LIVE, NOT ASSUMED, AND
         # THE OPPOSITE OF THIS FILE'S FIRST ATTEMPT. Without it, `ExecStartPost=` inherits this
         # unit's own `User=`/`PAMName=login`/`XDG_VTNR=1` -- and, empirically, EVERY exec command on
         # a `PAMName=` unit opens its OWN independent PAM session, not one shared session for the
@@ -1141,8 +1141,8 @@ else
           message = ''
             nixdesktop.sessions.${o.name} permits or denies "${o.d}", which is shaped like a raw
             device node or DRM minor rather than a stable name. cardN/renderDN numbers and
-            major:minor pairs are assigned in kernel PROBE ORDER and genuinely renumber (an evdi
-            module load reshuffled this estate's host on 2026-07-29) -- they are exactly the
+            major:minor pairs are assigned in kernel PROBE ORDER and genuinely renumber (loading an evdi
+            module can reshuffle them) -- they are exactly the
             unstable addressing this design exists to remove. This name should come from
             nixgpu's own device inventory (mirrored read-only through nixhost), never written to
             look like a device node.

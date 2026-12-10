@@ -2,7 +2,7 @@
 # modules/theming-environment.nix — the system-manager counterpart to the `QT_QPA_PLATFORMTHEME`
 # wiring `modules/nixos-backend.nix` adds beside its `programs.thunar`/`xdg.portal` writes: the
 # `theming` role installs `qt6ct` (nixarch's own resolution table, `nixarch.desktopBackend`'s Arch
-# half of the split `modules/system-manager/desktop.nix` in the infra checkout documents) and,
+# half of the split `modules/system-manager/desktop.nix` documents) and,
 # exactly as on NixOS, a Qt platform-theme CONFIGURATOR nothing points at configures nothing — Qt
 # only loads the platform theme named by `QT_QPA_PLATFORMTHEME`, which nothing on a bare Wayland
 # session sets on its own.
@@ -19,7 +19,7 @@
 # the opposite of itself, in its own doc comment: "unlike NixOS, system-manager does not manage PAM
 # on the host, so these variables are not injected by pam_env into non-shell sessions (e.g.
 # graphical logins)" (`system-manager/nix/modules/environment.nix`). Confirmed live, not merely
-# read off that comment: the Elitebook's actual PAM stack for `PAMName = "login"` resolves through
+# read off that comment: an Arch host's actual PAM stack for `PAMName = "login"` resolves through
 # `/etc/pam.d/login` -> `system-local-login` -> `system-login`, which ends in an unconditional
 # `session required pam_env.so` with no `envfile=` override — pam_env's own default in that
 # configuration is to read the FLAT `/etc/environment` file, not the `environment.d/*.conf`
@@ -38,7 +38,7 @@
 # `replaceExisting = true`, NOT the option's own `false` default, and that default is exactly why
 # this needs stating rather than leaving implicit: `/etc/environment` is not a nixdesktop-owned
 # path materializing for the first time — it ships as part of Arch's own `filesystem`/`pambase`
-# packaging (confirmed live on the Elitebook: a real file already sits there, its content the
+# packaging (confirmed live on an Arch host: a real file already sits there, its content the
 # stock pambase header comment, "This file is parsed by pam_env module ..."). Leaving
 # `replaceExisting` at its default on a target that already exists is precisely the case that
 # option's own doc names — system-manager backs the pre-existing file up and refuses to converge

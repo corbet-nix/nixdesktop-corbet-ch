@@ -517,8 +517,8 @@ let
           THESE ARE NAMES, NOT PATHS, AND THAT IS DELIBERATE. `/dev/dri/cardN`, the DRM minor
           `226:N` and even a PCI path are all resolved at START time by the launcher, against live
           sysfs -- never here. Card numbers and minor numbers are assigned in kernel probe order
-          and genuinely renumber: an evdi module load reshuffled this estate's host on 2026-07-29
-          and turned four hand-written `card1`/`226:1` references into lies pointing at the wrong
+          and genuinely renumber: loading an evdi module can reshuffle them
+          and turn hand-written `card1`/`226:1` references into lies pointing at the wrong
           hardware. An eval-time path is a fact about the machine that booted last time.
         '';
       };

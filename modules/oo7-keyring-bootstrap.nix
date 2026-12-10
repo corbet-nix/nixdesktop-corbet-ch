@@ -5,8 +5,8 @@
 # NixOS-ONLY, deliberately — read "WHY THIS IS THE ONE GENUINELY IRREDUCIBLE SPLIT" below before
 # reaching for this on a system-manager host.
 #
-# ── THE GAP, MEASURED, NOT ASSUMED (ported from this module's own private per-host predecessor's
-# "The bootstrap gap" section in the infra checkout — the live account this module generalises) ──
+# ── THE GAP, MEASURED, NOT ASSUMED (ported from the per-host configurations this module
+# generalises) ──
 # On a data directory with no keyring file present, a correctly-credentialed oo7-daemon logs
 # "Unlocking session keyring with user's systemd credentials" (it DID read the credential),
 # immediately followed by "No default collection found, creating 'Login' keyring" / "Keyring file
@@ -205,12 +205,10 @@ in
 
       # Pulls the bootstrap unit in front of the daemon unit -- an ordinary same-manager,
       # user-to-user edge (both units live in `user@<uid>.service`), unlike the cross-boundary
-      # problem a SYSTEM unit gating a --user one would be (see this module's own private per-host
-      # predecessor's "ALSO wait for the wrapper itself" section in the infra checkout for that
-      # different, harder case, which this module does not attempt to solve -- a host racing its
-      # own autologin unit against `suid-sgid-wrappers.service` needs its own host-specific fix,
-      # same as that predecessor's own file states plainly rather than papering over). `wants`
-      # (soft), not `requires`: a
+      # problem a SYSTEM unit gating a --user one would be (a different, harder case, which this
+      # module does not attempt to solve -- a host racing its own autologin unit against
+      # `suid-sgid-wrappers.service` needs its own host-specific fix, stated plainly rather than
+      # papered over). `wants` (soft), not `requires`: a
       # provisioning hiccup should degrade to a daemon with nothing to unlock, visibly, not take a
       # session down.
       systemd.user.services."${cfg.daemonServiceName}" = {

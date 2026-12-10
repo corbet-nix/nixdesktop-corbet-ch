@@ -234,8 +234,8 @@
       #     `systemManagerModules`, the same shared-value pattern `monitors`/`layouts`/`session`
       #     above already use.
       #   - `oo7KeyringBootstrap` needs `systemd.user.services` — a `--user` unit — which NixOS can
-      #     render directly at system level (no home-manager required; this estate's own bare
-      #     NixOS host in the infra checkout is the live proof) but system-manager structurally cannot render
+      #     render directly at system level (no home-manager required; a bare NixOS host in a consuming
+      #     configuration is the live proof) but system-manager structurally cannot render
       #     AT ALL (modules/launcher.nix's own header states this as a read-from-source fact: its
       #     module tree has no `systemd.user.services` anywhere). So this one is `nixosModules`
       #     ONLY — a system-manager/Arch host reaches for `home/session.nix`'s own
