@@ -35,6 +35,7 @@ input.
 | `homeManagerModules.session` | `home/session.nix` — session components as systemd user services |
 | `homeManagerModules.desk`, `homeManagerModules.deskUser` | `home/desk.nix` / `home/desk-user.nix` — the desk suite (cddc, ckvm, cwhr, kioskd) |
 | `homeManagerModules.waybar`, `.mako`, `.ironbar`, `.swaync`, `.swaylock`, `.nwgDock`, `.eww`, `.foot`, `.thunar`, `.noctalia`, `.startup` | the corresponding `home/*.nix` module |
+| `packages.x86_64-linux.cddc`, `.ckvm`, `.cwhr` | `pkgs/desk/default.nix` — the desk suite's released static binaries, fetched by version and checksum; nothing is compiled here |
 | `checks.<system>.<name>` | evaluation and rendering checks, listed below |
 | `formatter.<system>` | `nixfmt-rfc-style` |
 
@@ -279,7 +280,7 @@ compositor-session sink) and `home/desk-user.nix` (`homeManagerModules.deskUser`
 | Option | Type | Default | Purpose |
 |---|---|---|---|
 | `nixdesktop.desk.cddc.enable` | bool | `false` | Run the cddc DDC/CI display sensor. |
-| `nixdesktop.desk.cddc.package` | package | — | The cddc package. |
+| `nixdesktop.desk.cddc.package` | package | — | The cddc package (`packages.x86_64-linux.cddc` is the released binary). |
 | `nixdesktop.desk.cddc.ddcutil` | str | `"ddcutil"` | ddcutil binary. |
 | `nixdesktop.desk.cddc.udevadm` | str | `"udevadm"` | udevadm binary. |
 | `nixdesktop.desk.cddc.displays` | list of submodule | `[]` | Displays to watch. |
@@ -289,7 +290,7 @@ compositor-session sink) and `home/desk-user.nix` (`homeManagerModules.deskUser`
 | `nixdesktop.desk.cddc.displays.<n>.usbTriggers` | list of str | `[]` | USB IDs whose add/remove triggers a read. |
 | `nixdesktop.desk.cddc.configData` | attrs | computed (internal) | The configuration as data. |
 | `nixdesktop.desk.ckvm.enable` | bool | `false` | Run the ckvm device-ownership daemon. |
-| `nixdesktop.desk.ckvm.package` | package | — | The ckvm package. |
+| `nixdesktop.desk.ckvm.package` | package | — | The ckvm package (`packages.x86_64-linux.ckvm` is the released binary). |
 | `nixdesktop.desk.ckvm.scrollmsg` | str | `"scrollmsg"` | Compositor IPC client. |
 | `nixdesktop.desk.ckvm.udevadm` | str | `"udevadm"` | udevadm binary. |
 | `nixdesktop.desk.ckvm.stateDir` | str | `"$XDG_RUNTIME_DIR/ckvm"` | Directory for held-off markers. |
@@ -312,7 +313,7 @@ compositor-session sink) and `home/desk-user.nix` (`homeManagerModules.deskUser`
 | `nixdesktop.desk.ckvm.displays.<n>.dockUsb` | list of str | `[]` | USB IDs of the dock following the monitor's KVM. |
 | `nixdesktop.desk.ckvm.configData` | attrs | computed (internal) | The configuration as data. |
 | `nixdesktop.desk.cwhr.enable` | bool | `false` | Run the cwhr presence daemon. |
-| `nixdesktop.desk.cwhr.package` | package | — | The cwhr package. |
+| `nixdesktop.desk.cwhr.package` | package | — | The cwhr package (`packages.x86_64-linux.cwhr` is the released binary). |
 | `nixdesktop.desk.cwhr.deskSocket` | null or absolute path | `null` | ckvm desk socket to read. |
 | `nixdesktop.desk.cwhr.clckControl` | null or absolute path | `null` | clck kioskd control socket. |
 | `nixdesktop.desk.cwhr.device` | null or str | `null` | ckvm device id meaning "the KVM is here". |

@@ -17,8 +17,8 @@
 #             instance keeps feeding the locker).
 #
 # All are event-driven (no interval anywhere) and decide from THIS machine's sensors only: nothing here
-# talks to another machine. The packages come from each tool's own flake (`corbet-fsl/cddc`, `corbet-fsl/ckvm`),
-# the host data (display identities, input codes, the compositor output's identity) from the consuming
+# talks to another machine. The packages are the tools' released binaries (this flake's `packages.<system>.cddc`,
+# `.ckvm`, `.cwhr`), the host data (display identities, input codes, the compositor output's identity) from the consuming
 # infrastructure; this module only turns them into the tools' JSON configuration and a command line each.
 # Nothing here names a desk, a host or a monitor.
 { config, lib, pkgs, ... }:

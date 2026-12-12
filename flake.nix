@@ -328,6 +328,13 @@
         # `homeManagerModules` only.
       };
 
+      # ── PACKAGES ──────────────────────────────────────────────────────────────────────────
+      # The desk suite's three tools (cddc, ckvm, cwhr) as their released binaries, x86_64 Linux only (the releases hold one
+      # platform): `nixdesktop.desk.<tool>.package` takes them from here. Nothing is compiled in this flake.
+      packages.x86_64-linux = {
+        inherit (nixpkgs.legacyPackages.x86_64-linux.callPackage ./pkgs/desk { }) cddc ckvm cwhr;
+      };
+
       # ── CHECKS ────────────────────────────────────────────────────────────────────────────
       # `nix flake check` does NOT evaluate `homeManagerModules` — it lists them as unchecked and
       # moves on. Everything under home/ is therefore untested by default, which matters little
