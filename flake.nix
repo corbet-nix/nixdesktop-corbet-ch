@@ -271,6 +271,10 @@
         desk = ./home/desk.nix;
         deskUser = ./home/desk-user.nix;
 
+        # The cbar panel's `programs.cbar` (config, style, launcher, scripts, optional user service) over the released
+        # panel from `packages.x86_64-linux.cbar`, which the consumer names.
+        cbar = ./home/cbar.nix;
+
         # kanshi moved to nixdisplay (github.com/corbet-nix/nixdisplay-corbet-ch), alongside the
         # `nixdisplay.{monitors,layouts,dynamicOutputs}` tables it generates its profiles from.
 
@@ -329,10 +333,19 @@
       };
 
       # ── PACKAGES ──────────────────────────────────────────────────────────────────────────
-      # The desk suite's three tools (cddc, ckvm, cwhr) as their released binaries, x86_64 Linux only (the releases hold one
-      # platform): `nixdesktop.desk.<tool>.package` takes them from here. Nothing is compiled in this flake.
+      # The desk suite's three tools (cddc, ckvm, cwhr) as their released static binaries, and the cbar panel as its released
+      # glibc executables, x86_64 Linux only (the releases hold one platform): `nixdesktop.desk.<tool>.package` and
+      # `programs.cbar.package` take them from here. Nothing is compiled in this flake. cbar is source-available (FSL-1.1-ALv2),
+      # which nixpkgs counts as unfree: the exception is scoped to that one name.
       packages.x86_64-linux = {
         inherit (nixpkgs.legacyPackages.x86_64-linux.callPackage ./pkgs/desk { }) cddc ckvm cwhr;
+        cbar =
+          (import nixpkgs {
+            system = "x86_64-linux";
+            config.allowUnfreePredicate = pkg: nixpkgs.lib.hasPrefix "cbar" (nixpkgs.lib.getName pkg);
+          }).callPackage
+            ./pkgs/cbar
+            { };
       };
 
       # ── CHECKS ────────────────────────────────────────────────────────────────────────────

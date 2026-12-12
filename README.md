@@ -34,12 +34,14 @@ input.
 | `homeManagerModules.desktops` | `modules/desktops.nix` |
 | `homeManagerModules.session` | `home/session.nix` — session components as systemd user services |
 | `homeManagerModules.desk`, `homeManagerModules.deskUser` | `home/desk.nix` / `home/desk-user.nix` — the desk suite (cddc, ckvm, cwhr, kioskd) |
+| `homeManagerModules.cbar` | `home/cbar.nix` — `programs.cbar`: the cbar panel's configuration, style, launcher, scripts and optional user service |
 | `homeManagerModules.waybar`, `.mako`, `.ironbar`, `.swaync`, `.swaylock`, `.nwgDock`, `.eww`, `.foot`, `.thunar`, `.noctalia`, `.startup` | the corresponding `home/*.nix` module |
 | `packages.x86_64-linux.cddc`, `.ckvm`, `.cwhr` | `pkgs/desk/default.nix` — the desk suite's released static binaries, fetched by version and checksum; nothing is compiled here |
+| `packages.x86_64-linux.cbar` | `pkgs/cbar/default.nix` — the cbar panel's released glibc executables (`cbard`, `cbar`), fetched by version and checksum and fitted to the store with autoPatchelf; nothing is compiled here |
 | `checks.<system>.<name>` | evaluation and rendering checks, listed below |
 | `formatter.<system>` | `nixfmt-rfc-style` |
 
-There is no `packages` output and no `lib` output. There is no `homeManagerModules.default`: each
+There is no `lib` output. There is no `homeManagerModules.default`: each
 home-manager module is an independent, separately opt-in component.
 
 The option tables below use `—` for an option with no default (it must be supplied by the
