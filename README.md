@@ -728,6 +728,7 @@ module outputs are modules but does not evaluate them on its own; these checks d
 | `session-devices` | The device sets derived from `nixhost` and the session assertions, including renamed-leaf decoys. |
 | `launcher` | A real NixOS system and a real system-manager configuration: seated versus headless unit shapes, VT handling, and `WLR_DRM_DEVICES` from colon-free paths. |
 | `theming-environment` | A real system-manager configuration: the `environment.etc.environment` write. |
+| `desktops` | The desktop registry (`modules/desktops.nix`) through a real NixOS system, a real system-manager configuration and a real home-manager configuration: an identical registry on all three planes, the empty default, the duplicate-accent assertion, and rejection of accents that are not `#RRGGBB`. |
 
 `checks/support.nix` is a shared helper, not a check output.
 

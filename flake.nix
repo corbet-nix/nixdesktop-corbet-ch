@@ -521,6 +521,19 @@
             inherit pkgs;
             systemManagerLib = system-manager.lib;
           };
+          # The desktop registry, the one module exported on all three planes:
+          # the same fixture through a real NixOS system, a real system-manager
+          # configuration and a real home-manager configuration, plus the
+          # duplicate-accent assertion and the #RRGGBB type rejection.
+          desktops = import ./checks/desktops.nix {
+            inherit
+              pkgs
+              nixpkgs
+              system
+              home-manager
+              ;
+            systemManagerLib = system-manager.lib;
+          };
         }
       );
 
