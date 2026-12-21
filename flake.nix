@@ -246,6 +246,7 @@
       nixosModules.oo7Credential = ./modules/oo7-credential.nix;
       systemManagerModules.oo7Credential = ./modules/oo7-credential.nix;
       nixosModules.oo7KeyringBootstrap = ./modules/oo7-keyring-bootstrap.nix;
+      systemManagerModules.oo7Memlock = ./modules/oo7-memlock.nix;
 
       # ── CONFIG GENERATION ─────────────────────────────────────────────────────────────────
       # home-manager modules that write real dotfiles. None of these install packages either:
@@ -384,6 +385,10 @@
           # `modules/oo7-keyring-bootstrap.nix` (nixos-only) — see that file's own header for why
           # the split falls exactly there and nowhere else.
           oo7-provisioning = import ./checks/oo7-provisioning.nix { inherit pkgs; };
+          oo7-memlock = import ./checks/oo7-memlock.nix {
+            inherit pkgs;
+            systemManagerLib = system-manager.lib;
+          };
           # Same shape and reasoning as idle-assembly/keyring above -- proves the `patchbay`
           # component instead: one unit (not a pair), Restart=always (not the class default,
           # deliberately the opposite of keyring/lock-at-start's restart=no), and the

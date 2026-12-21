@@ -31,6 +31,7 @@ input.
 | `systemManagerModules.launcher` | `modules/launcher.nix`, system-manager plane |
 | `systemManagerModules.themingEnvironment` | `modules/theming-environment.nix` — system-manager half of the Qt platform-theme fix |
 | `systemManagerModules.oo7Credential` | `modules/oo7-credential.nix` |
+| `systemManagerModules.oo7Memlock` | `modules/oo7-memlock.nix` — system-manager user-manager memlock ceiling |
 | `homeManagerModules.desktops` | `modules/desktops.nix` |
 | `homeManagerModules.session` | `home/session.nix` — session components as systemd user services |
 | `homeManagerModules.desk`, `homeManagerModules.deskUser` | `home/desk.nix` / `home/desk-user.nix` — the desk suite (cddc, ckvm, cwhr, kioskd) |
@@ -190,6 +191,19 @@ Declared by `modules/oo7-keyring-bootstrap.nix`; exported only as
 | `nixdesktop.oo7.keyringBootstrap.credentialPath` | str | — | Path of the encrypted credential blob. |
 | `nixdesktop.oo7.keyringBootstrap.daemonServiceName` | str | `"oo7-daemon"` | Bare name of the user unit to precede. |
 | `nixdesktop.oo7.keyringBootstrap.renderedScript` | str | computed (read-only) | The bootstrap script text. |
+
+## oo7 user-manager memlock ceiling: `nixdesktop.oo7.memlock`
+
+Declared by `modules/oo7-memlock.nix`; exported only as `systemManagerModules.oo7Memlock`.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.oo7.memlock.enable` | bool | `false` | Raise the `user@.service` memlock ceiling while preserving ordinary child defaults. |
+| `nixdesktop.oo7.memlock.user` | str | — | User whose live `user@<uid>.service` manager is converged during activation. |
+| `nixdesktop.oo7.memlock.expectedUid` | null or positive int | `null` | Optional expected UID; when set, orders the oneshot after `user@<uid>.service` and fails on mismatch. |
+| `nixdesktop.oo7.memlock.defaultLimit` | str | `"8M"` | `DefaultLimitMEMLOCK` for ordinary user services. |
+| `nixdesktop.oo7.memlock.dropInName` | str | `"40-nixdesktop-oo7-memlock.conf"` | Drop-in filename under both drop-in directories. |
+| `nixdesktop.oo7.memlock.renderedScript` | str | computed (read-only) | The live-manager convergence script text. |
 
 ## Session components: `nixdesktop.session`
 
@@ -617,6 +631,7 @@ module outputs are modules but does not evaluate them on its own; these checks d
 | `idle-assembly` | The swayidle invocation assembled by `home/session.nix`. |
 | `keyring` | The keyring provider assembly, the exactly-one-provider assertion, and the credential wiring. |
 | `oo7-provisioning` | The system-level oo7 modules: credential provisioning and keyring-file bootstrap. |
+| `oo7-memlock` | The system-manager oo7 memlock module against a real `makeSystemConfig`. |
 | `patchbay` | The patchbay unit shape and the StatusNotifierItem-host warning. |
 | `session-restart-backoff` | That `RestartSec=` and the start-limit pair land in the rendered unit's correct sections. |
 | `desk` | That `home/desk.nix` turns consumer host data into the tools' JSON configuration and one unit each, plus the kiosk units. |
