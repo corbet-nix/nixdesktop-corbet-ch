@@ -260,6 +260,13 @@
       nixosModules.browserPolicies = ./modules/browser-policies.nix;
       systemManagerModules.browserPolicies = ./modules/browser-policies.nix;
 
+      # ── DESK DDC/CI ACCESS ────────────────────────────────────────────────────────────────
+      # The NixOS host-side companion to the desk suite's user-plane modules: enabling
+      # `hardware.i2c` with one named user's ownership of named display DDC adapters only,
+      # plus the oneshot that re-applies the udev rules to already-created nodes on a live
+      # switch. NixOS-only, like `nixosModules.backend` above.
+      nixosModules.deskDdc = ./modules/desk-ddc.nix;
+
       # ── CONFIG GENERATION ─────────────────────────────────────────────────────────────────
       # home-manager modules that write real dotfiles. None of these install packages either:
       # they assume the named binaries exist, which is the backend's job. None of these is a
@@ -469,6 +476,10 @@
           # the booleans modules/nixos-backend.nix sets, so a stub that merely accepted those
           # writes would prove nothing about what they cause. See that file's own header.
           file-manager = import ./checks/file-manager.nix { inherit pkgs nixpkgs system; };
+          # The NixOS host side of the desk suite's DDC/CI access: a real `nixosSystem`
+          # evaluation proving `hardware.i2c`, the rendered udev rules for exactly the
+          # declared display DDC adapters, and the rules-trigger oneshot.
+          desk-ddc = import ./checks/desk-ddc.nix { inherit pkgs nixpkgs system; };
           # The `input` role, and a real `nixosSystem` for the same reason file-manager is: what is
           # under test is what nixpkgs' own `services/hardware/keyd.nix` does downstream of the one
           # boolean modules/nixos-backend.nix sets. The package alone is not a running daemon.

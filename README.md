@@ -26,6 +26,7 @@ input.
 | `nixosModules.oo7Credential` | `modules/oo7-credential.nix` — system-level credential provisioning |
 | `nixosModules.oo7KeyringBootstrap` | `modules/oo7-keyring-bootstrap.nix` — NixOS-only keyring-file bootstrap |
 | `nixosModules.browserPolicies` | `modules/browser-policies.nix` — managed Chromium/Firefox policy files |
+| `nixosModules.deskDdc` | `modules/desk-ddc.nix` — NixOS host-side DDC/CI `i2c-dev` access for the desk suite (`nixdesktop.desk.ddcAccess`) |
 | `systemManagerModules.default`, `systemManagerModules.desktop` | `profiles/desktop.nix` |
 | `systemManagerModules.desktops` | `modules/desktops.nix` |
 | `systemManagerModules.session` | `modules/session.nix` |
@@ -393,6 +394,26 @@ compositor-session sink) and `home/desk-user.nix` (`homeManagerModules.deskUser`
 | `nixdesktop.desk.kioskFeed.socket` | str | `"%t/clck-live.sock"` | kioskd live frame socket. |
 | `nixdesktop.desk.units` | attrs of submodule | `{}` (internal) | The enabled tools' units as data; each entry has `command`, `description`, `after`, `environment`, `partOf`. |
 
+### Host DDC/CI access — `nixdesktop.desk.ddcAccess`
+
+Declared by `modules/desk-ddc.nix`; exported only as `nixosModules.deskDdc`. This is the NixOS
+host-side companion to the user-plane desk suite: a tool such as cddc opens a display's DDC/CI bus
+through `/dev/i2c-*`, which is root-owned by default, and this module grants one named user access
+to named display DDC adapters only — by udev `ATTR{name}`, never by bus number, and never via the
+broad `i2c` group. It enables `hardware.i2c` (group defaults to `root`, so no new login group is
+created), writes one udev rule per declared adapter pattern, and adds an `i2c-dev-rules-trigger`
+oneshot that re-applies the rules to already-created nodes after modules-load and udevd, restarted
+whenever the rules change, so a live switch takes effect without a reboot.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.desk.ddcAccess.enable` | bool | `false` | Grant one user access to the declared display DDC/CI `i2c-dev` adapters. |
+| `nixdesktop.desk.ddcAccess.owner` | str (example `"alice"`) | — | POSIX user granted ownership of the matching `i2c-dev` nodes. |
+| `nixdesktop.desk.ddcAccess.group` | str | `"root"` | Group set on `hardware.i2c` and the matching nodes; root avoids creating or requiring a new login group. |
+| `nixdesktop.desk.ddcAccess.mode` | str | `"0660"` | File mode applied to the matching `i2c-dev` nodes. |
+| `nixdesktop.desk.ddcAccess.adapterNames` | list of str | `[]` | udev `ATTR{name}` patterns of the display DDC adapters to expose (never SMBus or SMU buses). At least one is required while enabled. |
+| `nixdesktop.desk.ddcAccess.triggerOnSwitch` | bool | `true` | Run a oneshot `udevadm trigger` for subsystem `i2c-dev` after modules-load and udevd, restarted whenever udev rules change. |
+
 ## Component modules
 
 ### waybar — `nixdesktop.waybar`
@@ -701,6 +722,7 @@ module outputs are modules but does not evaluate them on its own; these checks d
 | `thunar-actions` | The rendered `uca.xml`, including a `<unique-id>` on every action. |
 | `gtk4-shell` | The ironbar and swaync file generators and the `unsetEnvironment` plumbing they use. |
 | `file-manager` | A real NixOS system: that the file-manager role sets `programs.thunar`, `services.gvfs` and `services.tumbler`, not merely a package list. |
+| `desk-ddc` | A real NixOS system: that `nixdesktop.desk.ddcAccess` enables `hardware.i2c`, renders udev rules for exactly the declared display DDC adapters (never SMBus/SMU), and defines the rules-trigger oneshot. |
 | `input-substrate` | A real NixOS system: that the `input` role enables `services.keyd`. |
 | `asset-roles` | A real NixOS system: that the five package-only roles reach `environment.systemPackages` and unfilled roles do not. |
 | `session-devices` | The device sets derived from `nixhost` and the session assertions, including renamed-leaf decoys. |
