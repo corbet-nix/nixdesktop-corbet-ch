@@ -455,6 +455,21 @@ compositor-session sink) and `home/desk-user.nix` (`homeManagerModules.deskUser`
 |---|---|---|---|
 | `nixdesktop.startup` | list of str | `[]` | Raw shell commands a compositor module should run at session start. |
 
+### cbar — `programs.cbar`
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `programs.cbar.enable` | bool | `false` | Write the cbar panel's configuration, style, launcher, scripts and assets, and optionally its user service. |
+| `programs.cbar.package` | null or package | — | The package providing `cbard`/`cbar`; `null` for a panel the system provides itself. Required when `systemd` is enabled. |
+| `programs.cbar.systemd` | bool | `false` | Install a systemd user service that starts the daemon and reloads it on configuration change. |
+| `programs.cbar.style` | lines or path | `""` | The stylesheet to apply to cbar; empty writes no file. |
+| `programs.cbar.config` | null or JSON value | `null` | The panel configuration, serialised to `config.json`; null writes no file. |
+| `programs.cbar.launcher` | null or JSON value | `null` | The integrated launcher's configuration, serialised to `launcher.json`; null writes no file. |
+| `programs.cbar.scripts` | attrs of lines | `{}` | Executable helper scripts written below the cbar config directory's `scripts/` subdirectory. |
+| `programs.cbar.assets` | attrs of lines | `{}` | Non-executable companion files written below the cbar config directory. |
+| `programs.cbar.configDir` | str | computed (read-only) | The cbar configuration directory. |
+| `programs.cbar.scriptsDir` | str | computed (read-only) | The cbar helper-script directory. |
+
 ## Minimal usage
 
 The flake input is referred to as `inputs.nixdesktop`. On a NixOS host, import the policy and the
@@ -590,6 +605,7 @@ module outputs are modules but does not evaluate them on its own; these checks d
 | `patchbay` | The patchbay unit shape and the StatusNotifierItem-host warning. |
 | `session-restart-backoff` | That `RestartSec=` and the start-limit pair land in the rendered unit's correct sections. |
 | `desk` | That `home/desk.nix` turns consumer host data into the tools' JSON configuration and one unit each, plus the kiosk units. |
+| `cbar` | That `home/cbar.nix` writes the panel's files (scripts executable, assets not) and its optional systemd user service, through a real home-manager configuration. |
 | `session-ordering-cycles` | The ordering-cycle guard in `home/session.nix`. |
 | `foot-config` | The rendered `foot.ini`: palette flattening, boolean spelling, section names, and the restated-key assertions. |
 | `thunar-actions` | The rendered `uca.xml`, including a `<unique-id>` on every action. |

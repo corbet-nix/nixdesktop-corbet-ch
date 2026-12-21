@@ -392,6 +392,8 @@
           session-restart-backoff = import ./checks/session-restart-backoff.nix { inherit pkgs; };
           # The desk suite's session units (cddc, ckvm): what a consumer's host data becomes.
           desk = import ./checks/desk.nix { inherit pkgs; };
+          # The cbar panel's home-manager module, evaluated for real like idle-assembly above.
+          cbar = import ./checks/cbar.nix { inherit pkgs home-manager; };
           # The sibling failure mode to session-restart-backoff above, and the more insidious of
           # the two: a component that is both `wantedBy` and `after` the same target, with a
           # sibling waiting for it, is an ordering CYCLE -- and systemd answers a cycle by
