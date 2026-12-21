@@ -932,6 +932,12 @@ let
   '';
 in
 {
+  # `compositor-follow.nix` is imported here so a consumer of
+  # `homeManagerModules.session` gets `nixdesktop.session.followCompositor`
+  # automatically, while it stays completely inert (emits nothing) until the
+  # consumer actually names services under `ordered`/`unordered`.
+  imports = [ ./compositor-follow.nix ];
+
   options.nixdesktop.session = {
     enable = lib.mkEnableOption "session components as systemd user services, bound to the compositor's graphical-session.target (verified against niri's own shipped unit; see the header comment)";
 

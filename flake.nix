@@ -323,6 +323,13 @@
         # so a consumer who already has either need not add this on top.
         startup = ./home/startup.nix;
 
+        # Bind named user services to a compositor's own session target
+        # (`nixdesktop.session.followCompositor`) so restarting that target
+        # stops and restarts them with the compositor instance. Exported
+        # standalone like `startup`; `session` imports it itself too, so a
+        # consumer who already has `session` need not add this on top.
+        compositorFollow = ./home/compositor-follow.nix;
+
         # NO `default` HERE, DELIBERATELY. home/*.nix is a set of independent, separately opt-in
         # components (a bar, a notifier, a session-service layer, a startup contract), none of
         # which is "the" module a generic consumer wants by default. Picking one anyway (say,
@@ -402,6 +409,10 @@
           # the dangerous half is what a consumer gets by writing nothing. See the check's own
           # header, and `cycleFindings` in home/session.nix.
           session-ordering-cycles = import ./checks/session-ordering-cycles.nix { inherit pkgs; };
+          # Same shape and reasoning as idle-assembly/cbar above -- proves
+          # `home/compositor-follow.nix` through real home-manager configurations:
+          # ordered/unordered binding, standalone import, and each named assertion.
+          compositor-follow = import ./checks/compositor-follow.nix { inherit pkgs home-manager; };
           # Same shape again, for the two config-file generators whose output is not the attrset a
           # consumer handed in but a rendered FILE: foot's ini (a palette flattened into indexed
           # keys, booleans in foot's own yes/no spelling, one section name foot has deprecated) and

@@ -36,6 +36,7 @@ input.
 | `homeManagerModules.desk`, `homeManagerModules.deskUser` | `home/desk.nix` / `home/desk-user.nix` — the desk suite (cddc, ckvm, cwhr, kioskd) |
 | `homeManagerModules.cbar` | `home/cbar.nix` — `programs.cbar`: the cbar panel's configuration, style, launcher, scripts and optional user service |
 | `homeManagerModules.waybar`, `.mako`, `.ironbar`, `.swaync`, `.swaylock`, `.nwgDock`, `.eww`, `.foot`, `.thunar`, `.noctalia`, `.startup` | the corresponding `home/*.nix` module |
+| `homeManagerModules.compositorFollow` | `home/compositor-follow.nix` — binds named user services to a compositor's session target (`nixdesktop.session.followCompositor`) |
 | `packages.x86_64-linux.cddc`, `.ckvm`, `.cwhr` | `pkgs/desk/default.nix` — the desk suite's released static binaries, fetched by version and checksum; nothing is compiled here |
 | `packages.x86_64-linux.cbar` | `pkgs/cbar/default.nix` — the cbar panel's released glibc executables (`cbard`, `cbar`), fetched by version and checksum and fitted to the store with autoPatchelf; nothing is compiled here |
 | `checks.<system>.<name>` | evaluation and rendering checks, listed below |
@@ -272,6 +273,20 @@ attrset is the mechanism; the named groups below populate it with convenience en
 The module asserts that at most one keyring provider is enabled, that a credential bootstrap has
 the credential and provider it needs, and that an ordering cycle between session units does not
 exist.
+
+### Compositor follow: `nixdesktop.session.followCompositor`
+
+Declared by `home/compositor-follow.nix`; exported as `homeManagerModules.compositorFollow` and
+imported by `home/session.nix`, so a `homeManagerModules.session` consumer gets it automatically
+while it emits nothing until a service is actually named. It binds named user services to a
+compositor's own session target, so restarting that target stops and restarts them with the
+compositor instance.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.session.followCompositor.target` | null or str | `null` | User systemd target restarted with the compositor instance (must be declared in `systemd.user.targets`). |
+| `nixdesktop.session.followCompositor.ordered` | list of str | `[]` | User services (bare names without `.service`) bound to the target with `PartOf=`, `After=` and `WantedBy=`. |
+| `nixdesktop.session.followCompositor.unordered` | list of str | `[]` | User services bound with `PartOf=` and `WantedBy=` only, for units that omit `After=graphical-session.target` so adding `After=` the target would close an ordering cycle. |
 
 ## Desk suite: `nixdesktop.desk`
 
@@ -607,6 +622,7 @@ module outputs are modules but does not evaluate them on its own; these checks d
 | `desk` | That `home/desk.nix` turns consumer host data into the tools' JSON configuration and one unit each, plus the kiosk units. |
 | `cbar` | That `home/cbar.nix` writes the panel's files (scripts executable, assets not) and its optional systemd user service, through a real home-manager configuration. |
 | `session-ordering-cycles` | The ordering-cycle guard in `home/session.nix`. |
+| `compositor-follow` | `home/compositor-follow.nix`: ordered/unordered binding to a compositor target, standalone import, and each named assertion, through real home-manager configurations. |
 | `foot-config` | The rendered `foot.ini`: palette flattening, boolean spelling, section names, and the restated-key assertions. |
 | `thunar-actions` | The rendered `uca.xml`, including a `<unique-id>` on every action. |
 | `gtk4-shell` | The ironbar and swaync file generators and the `unsetEnvironment` plumbing they use. |
