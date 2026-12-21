@@ -343,6 +343,12 @@
         # consumer who already has `session` need not add this on top.
         compositorFollow = ./home/compositor-follow.nix;
 
+        # A marker-delimited `user_pref(...)` block maintained in the default
+        # Firefox profile's `user.js` (`nixdesktop.firefox.userJs`), for hosts
+        # whose Firefox comes from the system package manager rather than from
+        # Home Manager's `programs.firefox`. See the file's own header.
+        firefoxUserJs = ./home/firefox-user-js.nix;
+
         # NO `default` HERE, DELIBERATELY. home/*.nix is a set of independent, separately opt-in
         # components (a bar, a notifier, a session-service layer, a startup contract), none of
         # which is "the" module a generic consumer wants by default. Picking one anyway (say,
@@ -437,6 +443,11 @@
           # `home/compositor-follow.nix` through real home-manager configurations:
           # ordered/unordered binding, standalone import, and each named assertion.
           compositor-follow = import ./checks/compositor-follow.nix { inherit pkgs home-manager; };
+          # Same shape and reasoning as compositor-follow above -- proves
+          # `home/firefox-user-js.nix` through real home-manager configurations:
+          # the rendered block and script, the step's place in the activation
+          # DAG, and each named assertion.
+          firefox-user-js = import ./checks/firefox-user-js.nix { inherit pkgs home-manager; };
           # Same shape again, for the two config-file generators whose output is not the attrset a
           # consumer handed in but a rendered FILE: foot's ini (a palette flattened into indexed
           # keys, booleans in foot's own yes/no spelling, one section name foot has deprecated) and

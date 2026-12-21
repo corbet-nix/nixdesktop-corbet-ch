@@ -40,6 +40,7 @@ input.
 | `homeManagerModules.cbar` | `home/cbar.nix` — `programs.cbar`: the cbar panel's configuration, style, launcher, scripts and optional user service |
 | `homeManagerModules.waybar`, `.mako`, `.ironbar`, `.swaync`, `.swaylock`, `.nwgDock`, `.eww`, `.foot`, `.thunar`, `.noctalia`, `.startup` | the corresponding `home/*.nix` module |
 | `homeManagerModules.compositorFollow` | `home/compositor-follow.nix` — binds named user services to a compositor's session target (`nixdesktop.session.followCompositor`) |
+| `homeManagerModules.firefoxUserJs` | `home/firefox-user-js.nix` — maintains a marker-delimited `user.js` preference block in the default Firefox profile (`nixdesktop.firefox.userJs`) |
 | `packages.x86_64-linux.cddc`, `.ckvm`, `.cwhr` | `pkgs/desk/default.nix` — the desk suite's released static binaries, fetched by version and checksum; nothing is compiled here |
 | `packages.x86_64-linux.cbar` | `pkgs/cbar/default.nix` — the cbar panel's released glibc executables (`cbard`, `cbar`), fetched by version and checksum and fitted to the store with autoPatchelf; nothing is compiled here |
 | `checks.<system>.<name>` | evaluation and rendering checks, listed below |
@@ -536,6 +537,25 @@ compositor-session sink) and `home/desk-user.nix` (`homeManagerModules.deskUser`
 | `programs.cbar.configDir` | str | computed (read-only) | The cbar configuration directory. |
 | `programs.cbar.scriptsDir` | str | computed (read-only) | The cbar helper-script directory. |
 
+### firefox user.js — `nixdesktop.firefox.userJs`
+
+Declared by `home/firefox-user-js.nix`; exported as `homeManagerModules.firefoxUserJs`. For hosts
+whose Firefox comes from the system package manager rather than Home Manager's `programs.firefox`:
+an activation step discovers the default profile from `profiles.ini` in each candidate directory
+and maintains one marker-delimited block of `user_pref(name, value);` lines in that profile's
+`user.js`, leaving every line outside the markers untouched. The step runs before `reloadSystemd`,
+so it needs no session bus.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.firefox.userJs.enable` | bool | `false` | Maintain the managed `user.js` block in the default Firefox profile. |
+| `nixdesktop.firefox.userJs.marker` | str | `"nixdesktop-firefox-user-js"` | Identifier used in the begin/end comment markers delimiting the managed block. |
+| `nixdesktop.firefox.userJs.preferences` | attrs of bool, int or str | `{}` | Preferences written as `user_pref(name, value);` inside the managed block. Must be non-empty while enabled. |
+| `nixdesktop.firefox.userJs.profileDirs` | list of str | `[".config/mozilla/firefox", ".mozilla/firefox"]` | Candidate Firefox profile directories relative to `$HOME` checked for `profiles.ini`. |
+| `nixdesktop.firefox.userJs.legacyBlocks` | list of submodule (`begin`, `end`) | `[]` | Earlier marker pairs stripped from `user.js` before the current block is written, for zero-residue migrations. |
+| `nixdesktop.firefox.userJs.renderedBlock` | str | computed (read-only) | The exact marker-delimited block rendered from `marker` and `preferences`. |
+| `nixdesktop.firefox.userJs.renderedScript` | str | computed (read-only) | The exact activation shell script text. |
+
 ## Minimal usage
 
 The flake input is referred to as `inputs.nixdesktop`. On a NixOS host, import the policy and the
@@ -676,6 +696,7 @@ module outputs are modules but does not evaluate them on its own; these checks d
 | `cbar` | That `home/cbar.nix` writes the panel's files (scripts executable, assets not) and its optional systemd user service, through a real home-manager configuration. |
 | `session-ordering-cycles` | The ordering-cycle guard in `home/session.nix`. |
 | `compositor-follow` | `home/compositor-follow.nix`: ordered/unordered binding to a compositor target, standalone import, and each named assertion, through real home-manager configurations. |
+| `firefox-user-js` | `home/firefox-user-js.nix`: the rendered block and script, the activation step's place in the DAG (after `writeBoundary`, before `reloadSystemd`), and each named assertion, through real home-manager configurations. |
 | `foot-config` | The rendered `foot.ini`: palette flattening, boolean spelling, section names, and the restated-key assertions. |
 | `thunar-actions` | The rendered `uca.xml`, including a `<unique-id>` on every action. |
 | `gtk4-shell` | The ironbar and swaync file generators and the `unsetEnvironment` plumbing they use. |
