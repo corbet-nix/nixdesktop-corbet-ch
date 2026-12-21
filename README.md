@@ -25,6 +25,7 @@ input.
 | `nixosModules.backend` | `modules/nixos-backend.nix` — resolves roles to NixOS options and packages |
 | `nixosModules.oo7Credential` | `modules/oo7-credential.nix` — system-level credential provisioning |
 | `nixosModules.oo7KeyringBootstrap` | `modules/oo7-keyring-bootstrap.nix` — NixOS-only keyring-file bootstrap |
+| `nixosModules.browserPolicies` | `modules/browser-policies.nix` — managed Chromium/Firefox policy files |
 | `systemManagerModules.default`, `systemManagerModules.desktop` | `profiles/desktop.nix` |
 | `systemManagerModules.desktops` | `modules/desktops.nix` |
 | `systemManagerModules.session` | `modules/session.nix` |
@@ -32,6 +33,7 @@ input.
 | `systemManagerModules.themingEnvironment` | `modules/theming-environment.nix` — system-manager half of the Qt platform-theme fix |
 | `systemManagerModules.oo7Credential` | `modules/oo7-credential.nix` |
 | `systemManagerModules.oo7Memlock` | `modules/oo7-memlock.nix` — system-manager user-manager memlock ceiling |
+| `systemManagerModules.browserPolicies` | `modules/browser-policies.nix` — managed Chromium/Firefox policy files |
 | `homeManagerModules.desktops` | `modules/desktops.nix` |
 | `homeManagerModules.session` | `home/session.nix` — session components as systemd user services |
 | `homeManagerModules.desk`, `homeManagerModules.deskUser` | `home/desk.nix` / `home/desk-user.nix` — the desk suite (cddc, ckvm, cwhr, kioskd) |
@@ -204,6 +206,41 @@ Declared by `modules/oo7-memlock.nix`; exported only as `systemManagerModules.oo
 | `nixdesktop.oo7.memlock.defaultLimit` | str | `"8M"` | `DefaultLimitMEMLOCK` for ordinary user services. |
 | `nixdesktop.oo7.memlock.dropInName` | str | `"40-nixdesktop-oo7-memlock.conf"` | Drop-in filename under both drop-in directories. |
 | `nixdesktop.oo7.memlock.renderedScript` | str | computed (read-only) | The live-manager convergence script text. |
+
+## Browser policies: `nixdesktop.browserPolicies`
+
+Declared by `modules/browser-policies.nix`; exported as `nixosModules.browserPolicies` and
+`systemManagerModules.browserPolicies`. Renders the managed (enterprise) policy files both
+browsers read system-wide — Chromium's `/etc/chromium/policies/managed/<fileName>` and
+Firefox's `/etc/firefox/policies/policies.json` — through `environment.etc` on both planes.
+The vault URL has no default: a host that force-installs the extension supplies its own.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixdesktop.browserPolicies.enable` | bool | `false` | Write the managed policy files. |
+| `nixdesktop.browserPolicies.disablePasswordManager` | bool | `false` | Disable and lock the built-in password managers. |
+| `nixdesktop.browserPolicies.disableAutofill` | bool | `false` | Disable and lock built-in address/credit-card autofill. |
+| `nixdesktop.browserPolicies.bitwarden.enable` | bool | `false` | Force-install the Bitwarden extension with managed vault URL. |
+| `nixdesktop.browserPolicies.bitwarden.baseUrl` | str | — | Vault base URL written to the extension's managed storage. |
+| `nixdesktop.browserPolicies.bitwarden.pinToolbar` | bool | `true` | Force-pin the extension to the toolbar/navbar. |
+| `nixdesktop.browserPolicies.bitwarden.chromiumId` | str | `"nngceckbapebfimnlniiiahkandclblb"` | Chrome Web Store extension ID for Bitwarden. |
+| `nixdesktop.browserPolicies.bitwarden.firefoxId` | str | `"{446900e4-71c2-419f-a6a7-df9c091e268b}"` | Mozilla Gecko extension ID for Bitwarden. |
+| `nixdesktop.browserPolicies.bitwarden.chromiumUpdateUrl` | str | `"https://clients2.google.com/service/update2/crx"` | Update URL for Chromium `ExtensionSettings`. |
+| `nixdesktop.browserPolicies.bitwarden.firefoxInstallUrl` | str | `"https://addons.mozilla.org/firefox/downloads/latest/bitwarden-password-manager/latest.xpi"` | Install URL for Firefox `ExtensionSettings`. |
+| `nixdesktop.browserPolicies.chromium.enable` | bool | `true` | Write `/etc/chromium/policies/managed/<fileName>`. |
+| `nixdesktop.browserPolicies.chromium.fileName` | str | `"10-nixdesktop-policy.json"` | Filename under `/etc/chromium/policies/managed/`. |
+| `nixdesktop.browserPolicies.chromium.extensions` | attrs of attrs | `{}` | Extra Chromium `ExtensionSettings` entries by extension ID. |
+| `nixdesktop.browserPolicies.chromium.managedStorage` | attrs of attrs | `{}` | Extra Chromium 3rdparty managed-storage entries by extension ID. |
+| `nixdesktop.browserPolicies.chromium.extraPolicies` | attrs | `{}` | Additional top-level Chromium managed policy keys. |
+| `nixdesktop.browserPolicies.firefox.enable` | bool | `true` | Write `/etc/firefox/policies/policies.json`. |
+| `nixdesktop.browserPolicies.firefox.lockedPreferences` | attrs of (bool, int or str) | `{}` | Extra Firefox preferences rendered as locked `{ Value; Status; }`. |
+| `nixdesktop.browserPolicies.firefox.extensions` | attrs of attrs | `{}` | Extra Firefox `ExtensionSettings` entries by Gecko ID. |
+| `nixdesktop.browserPolicies.firefox.managedStorage` | attrs of attrs | `{}` | Extra Firefox 3rdparty managed-storage entries by Gecko ID. |
+| `nixdesktop.browserPolicies.firefox.extraPolicies` | attrs | `{}` | Additional keys merged into Firefox's policies object. |
+
+The module asserts that the Chromium filename ends in `.json` and that an enabled Bitwarden
+vault URL starts with `http://` or `https://`. Browser sync is never touched: no
+`SyncDisabled` and no `DisableFirefoxAccounts` is written.
 
 ## Session components: `nixdesktop.session`
 
@@ -632,6 +669,7 @@ module outputs are modules but does not evaluate them on its own; these checks d
 | `keyring` | The keyring provider assembly, the exactly-one-provider assertion, and the credential wiring. |
 | `oo7-provisioning` | The system-level oo7 modules: credential provisioning and keyring-file bootstrap. |
 | `oo7-memlock` | The system-manager oo7 memlock module against a real `makeSystemConfig`. |
+| `browser-policies` | A real system-manager configuration and a real NixOS system: the rendered Chromium/Firefox managed policy JSON, the un-defaulted vault URL, and the named assertions. |
 | `patchbay` | The patchbay unit shape and the StatusNotifierItem-host warning. |
 | `session-restart-backoff` | That `RestartSec=` and the start-limit pair land in the rendered unit's correct sections. |
 | `desk` | That `home/desk.nix` turns consumer host data into the tools' JSON configuration and one unit each, plus the kiosk units. |

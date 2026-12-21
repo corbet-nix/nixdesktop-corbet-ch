@@ -248,6 +248,18 @@
       nixosModules.oo7KeyringBootstrap = ./modules/oo7-keyring-bootstrap.nix;
       systemManagerModules.oo7Memlock = ./modules/oo7-memlock.nix;
 
+      # ── BROWSER POLICIES ───────────────────────────────────────────────────────────────────
+      # The managed (enterprise) policy files both major browsers read system-wide:
+      # Chromium's `/etc/chromium/policies/managed/<fileName>` and Firefox's
+      # `/etc/firefox/policies/policies.json`. Both are plain `environment.etc`
+      # writes with identical shapes on NixOS and system-manager, so one module
+      # serves both planes. The reusable rendering logic (disabling the built-in
+      # password managers and autofill, force-installing a password-manager
+      # extension with its managed storage) lives here; a consumer supplies only
+      # values, including the vault URL, which deliberately has no default.
+      nixosModules.browserPolicies = ./modules/browser-policies.nix;
+      systemManagerModules.browserPolicies = ./modules/browser-policies.nix;
+
       # ── CONFIG GENERATION ─────────────────────────────────────────────────────────────────
       # home-manager modules that write real dotfiles. None of these install packages either:
       # they assume the named binaries exist, which is the backend's job. None of these is a
@@ -387,6 +399,13 @@
           oo7-provisioning = import ./checks/oo7-provisioning.nix { inherit pkgs; };
           oo7-memlock = import ./checks/oo7-memlock.nix {
             inherit pkgs;
+            systemManagerLib = system-manager.lib;
+          };
+          # Both planes against real evaluations (makeSystemConfig + nixosSystem):
+          # the rendered managed policy JSON for each browser, the laziness of
+          # the un-defaulted vault URL, and the two named assertions.
+          browser-policies = import ./checks/browser-policies.nix {
+            inherit pkgs nixpkgs system;
             systemManagerLib = system-manager.lib;
           };
           # Same shape and reasoning as idle-assembly/keyring above -- proves the `patchbay`
