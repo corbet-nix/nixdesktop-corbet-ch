@@ -131,11 +131,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797815796,
-        "narHash": "sha256-DVhh6FBWhNCP/NzgtHKktI8FXm163JDjpX1DCwShFcg=",
+        "lastModified": 1797920665,
+        "narHash": "sha256-yZuW6rHmTeupJsav/wrLQDd98EelpRHY67BN71h4G/A=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "1292bd7ad19090ec8257dbbc5ad5eda19e065f0a",
+        "rev": "69436795f4d77a0db0af50be012a19f746a44517",
         "type": "github"
       },
       "original": {
@@ -152,11 +152,11 @@
         "system-manager": "system-manager"
       },
       "locked": {
-        "lastModified": 1797833546,
-        "narHash": "sha256-IrHvABWq9B8k2+cPJio3a80HLtaEZFABNZRbc1lqxr4=",
+        "lastModified": 1797874150,
+        "narHash": "sha256-QYsb9lwEniJsy63cOH6tIT4nGx4iVqPlcaudWehxVyc=",
         "ref": "refs/heads/main",
-        "rev": "06c657dc3514dc99619973254df7c652415000d7",
-        "revCount": 33,
+        "rev": "38d450c1a993ca31358efff6677b93e9f8cdffab",
+        "revCount": 34,
         "type": "git",
         "url": "https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git"
       },
@@ -279,11 +279,11 @@
         "userborn": "userborn_2"
       },
       "locked": {
-        "lastModified": 1796690513,
-        "narHash": "sha256-Qj+O1zwZ9IPWdmKHy8pa7q0nFGcYjjgEiG120ZhaB9M=",
+        "lastModified": 1797859169,
+        "narHash": "sha256-7HRrW9k7F53YZBODgzJp3ZeZv19B5grfRSrP3bP+lRE=",
         "owner": "numtide",
         "repo": "system-manager",
-        "rev": "f4fcf9d73fb25bc0ac932c4132806dfcce9d5fe6",
+        "rev": "3e5abde510a953185d463cfeb18b60c4577c2dbf",
         "type": "github"
       },
       "original": {
