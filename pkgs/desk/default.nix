@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# The desk suite's per-machine tools (cddc, ckvm, cwhr): the released static binaries of their repositories, fetched by
-# version and checksum; nothing is compiled here. To move one tool to a new release, change its `version` and `hash`
+# The desk suite's per-machine tools (cddc, ckvm, cwhr): their released static binaries, fetched from the forge's package
+# registry by version and checksum; nothing is compiled here. To move one tool to a new release, change its `version` and `hash`
 # together: the hash is the release's SHA256SUMS line for the asset, as SRI (`nix hash convert --hash-algo sha256 --to sri <hex>`).
 {
   lib,
@@ -20,7 +20,7 @@ let
       inherit version;
 
       src = fetchurl {
-        url = "https://git.corbet.ch/corbet-libre/${name}/releases/download/v${version}/${name}-v${version}-x86_64-unknown-linux-musl";
+        url = "https://git.corbet.ch/api/packages/corbet-nix/generic/${name}/${version}/${name}-v${version}-x86_64-unknown-linux-musl";
         inherit hash;
       };
 
